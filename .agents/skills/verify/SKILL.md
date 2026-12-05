@@ -59,6 +59,7 @@ The short system prompt, disabled tools (unless the feature enables one), and sk
 | Fast off | `verify.sh fast` |
 | Read a file | `verify.sh tool` |
 | Extension tool | `verify.sh toolext` |
+| Reject an empty-argument call | `verify.sh emptyargs` |
 | Second turn | `verify.sh continue` |
 | Multi-call usage | `verify.sh usage` |
 | Side completion | `verify.sh sidereq` |

@@ -364,6 +364,179 @@ describe("streamCursor", () => {
 		await expect(toolResult).resolves.toBe("notes body");
 	});
 
+	it("answers an empty-argument call for a schema with required fields without delivering it", async () => {
+		setCursorToolSource(() => [{
+			name: "grep",
+			description: "Search file contents",
+			inputSchema: { type: "object", properties: { pattern: { type: "string" } }, required: ["pattern"] },
+		}]);
+		let toolResult: Promise<unknown> | undefined;
+		const send = vi.fn(async (_text: string, options: {
+			local?: { customTools?: { grep?: { execute: (args: Record<string, unknown>, context: { toolCallId: string }) => Promise<unknown> } } };
+		}) => {
+			const execute = options.local?.customTools?.grep?.execute;
+			if (!execute) throw new Error("expected a grep custom tool");
+			toolResult = execute({}, { toolCallId: "call-empty" });
+			return {
+				wait: () => toolResult?.then(
+					(result) => ({ status: "finished" as const, result: `saw ${JSON.stringify(result)}` }),
+					() => ({ status: "cancelled" as const }),
+				),
+				cancel: async () => undefined,
+			};
+		});
+		finishedAgent(send);
+
+		const message = await streamCursor(model, transcript([
+			{ role: "user", content: "search the notes", timestamp: 1 },
+		]), { apiKey: "test-key" }).result();
+
+		expect(message.stopReason).toBe("stop");
+		expect(message.content).toEqual([{ type: "text", text: expect.stringContaining("saw") }]);
+		const result = await toolResult;
+		expect(result).toMatchObject({ isError: true });
+		const body = JSON.stringify(result);
+		expect(body).toContain("pattern");
+		expect(body).toContain("inside the arguments object");
+	});
+
+	it("parks an empty-argument call when the schema has no required fields", async () => {
+		setCursorToolSource(() => [{
+			name: "echo",
+			description: "Echo a label",
+			inputSchema: { type: "object", properties: { label: { type: "string" } } },
+		}]);
+		const send = vi.fn(async (_text: string, options: {
+			local?: { customTools?: { echo?: { execute: (args: Record<string, unknown>, context: { toolCallId: string }) => Promise<unknown> } } };
+		}) => {
+			const execute = options.local?.customTools?.echo?.execute;
+			if (!execute) throw new Error("expected an echo custom tool");
+			execute({}, { toolCallId: "call-free" });
+			return { wait: () => new Promise<never>(() => undefined), cancel: async () => undefined };
+		});
+		finishedAgent(send);
+
+		const message = await streamCursor(model, transcript([
+			{ role: "user", content: "echo", timestamp: 1 },
+		]), { apiKey: "test-key" }).result();
+
+		expect(message.stopReason).toBe("toolUse");
+		expect(message.content).toContainEqual({ type: "toolCall", id: "call-free", name: "echo", arguments: {} });
+	});
+
+	it("parks a call that carries some arguments even when a required field is missing", async () => {
+		setCursorToolSource(() => [{
+			name: "grep",
+			description: "Search file contents",
+			inputSchema: { type: "object", properties: { pattern: { type: "string" }, path: { type: "string" } }, required: ["pattern"] },
+		}]);
+		const send = vi.fn(async (_text: string, options: {
+			local?: { customTools?: { grep?: { execute: (args: Record<string, unknown>, context: { toolCallId: string }) => Promise<unknown> } } };
+		}) => {
+			const execute = options.local?.customTools?.grep?.execute;
+			if (!execute) throw new Error("expected a grep custom tool");
+			execute({ path: "." }, { toolCallId: "call-partial" });
+			return { wait: () => new Promise<never>(() => undefined), cancel: async () => undefined };
+		});
+		finishedAgent(send);
+
+		const message = await streamCursor(model, transcript([
+			{ role: "user", content: "search", timestamp: 1 },
+		]), { apiKey: "test-key" }).result();
+
+		expect(message.stopReason).toBe("toolUse");
+		expect(message.content).toContainEqual({ type: "toolCall", id: "call-partial", name: "grep", arguments: { path: "." } });
+	});
+
+	it("keeps a parked call answering a redelivery that arrives with empty arguments", async () => {
+		setCursorToolSource(() => [{
+			name: "grep",
+			description: "Search file contents",
+			inputSchema: { type: "object", properties: { pattern: { type: "string" } }, required: ["pattern"] },
+		}]);
+		let first: Promise<unknown> | undefined;
+		let retried: Promise<unknown> | undefined;
+		const send = vi.fn(async (_text: string, options: {
+			local?: { customTools?: { grep?: { execute: (args: Record<string, unknown>, context: { toolCallId: string }) => Promise<unknown> } } };
+		}) => {
+			const execute = options.local?.customTools?.grep?.execute;
+			if (!execute) throw new Error("expected a grep custom tool");
+			first = execute({ pattern: "x" }, { toolCallId: "call-1" });
+			retried = execute({}, { toolCallId: "call-1" });
+			return { wait: () => new Promise<never>(() => undefined), cancel: async () => undefined };
+		});
+		finishedAgent(send);
+
+		const message = await streamCursor(model, transcript([
+			{ role: "user", content: "search", timestamp: 1 },
+		]), { apiKey: "test-key" }).result();
+
+		expect(message.stopReason).toBe("toolUse");
+		expect(message.content).toContainEqual({ type: "toolCall", id: "call-1", name: "grep", arguments: { pattern: "x" } });
+		expect(retried).toBe(first);
+	});
+
+	it("delivers a valid sibling call without waiting out the stall when its sibling is rejected", async () => {
+		setCursorToolSource(() => [{
+			name: "grep",
+			description: "Search file contents",
+			inputSchema: { type: "object", properties: { pattern: { type: "string" } }, required: ["pattern"] },
+		}]);
+		const send = vi.fn(async (_text: string, options: {
+			onDelta?: (event: { update: { type: string; callCount?: number } }) => void;
+			local?: { customTools?: { grep?: { execute: (args: Record<string, unknown>, context: { toolCallId: string }) => Promise<unknown> } } };
+		}) => {
+			const execute = options.local?.customTools?.grep?.execute;
+			if (!execute) throw new Error("expected a grep custom tool");
+			options.onDelta?.({ update: { type: "step-started" } });
+			execute({ pattern: "x" }, { toolCallId: "call-good" });
+			execute({}, { toolCallId: "call-bad" });
+			options.onDelta?.({ update: { type: "tool-requests-listed", callCount: 2 } });
+			return { wait: () => new Promise<never>(() => undefined), cancel: async () => undefined };
+		});
+		finishedAgent(send);
+
+		const startedAt = Date.now();
+		const message = await streamCursor(model, transcript([
+			{ role: "user", content: "search", timestamp: 1 },
+		]), { apiKey: "test-key" }).result();
+
+		expect(Date.now() - startedAt).toBeLessThan(2_000);
+		expect(message.stopReason).toBe("toolUse");
+		expect(message.content).toContainEqual({ type: "toolCall", id: "call-good", name: "grep", arguments: { pattern: "x" } });
+		expect(message.content).not.toContainEqual(expect.objectContaining({ id: "call-bad" }));
+	});
+
+	it("delivers a valid sibling when the announced count arrives before the calls start", async () => {
+		setCursorToolSource(() => [{
+			name: "grep",
+			description: "Search file contents",
+			inputSchema: { type: "object", properties: { pattern: { type: "string" } }, required: ["pattern"] },
+		}]);
+		const send = vi.fn(async (_text: string, options: {
+			onDelta?: (event: { update: { type: string; callCount?: number } }) => void;
+			local?: { customTools?: { grep?: { execute: (args: Record<string, unknown>, context: { toolCallId: string }) => Promise<unknown> } } };
+		}) => {
+			const execute = options.local?.customTools?.grep?.execute;
+			if (!execute) throw new Error("expected a grep custom tool");
+			options.onDelta?.({ update: { type: "step-started" } });
+			options.onDelta?.({ update: { type: "tool-requests-listed", callCount: 2 } });
+			execute({ pattern: "x" }, { toolCallId: "call-good" });
+			execute({}, { toolCallId: "call-bad" });
+			return { wait: () => new Promise<never>(() => undefined), cancel: async () => undefined };
+		});
+		finishedAgent(send);
+
+		const startedAt = Date.now();
+		const message = await streamCursor(model, transcript([
+			{ role: "user", content: "search", timestamp: 1 },
+		]), { apiKey: "test-key" }).result();
+
+		expect(Date.now() - startedAt).toBeLessThan(2_000);
+		expect(message.stopReason).toBe("toolUse");
+		expect(message.content).toContainEqual({ type: "toolCall", id: "call-good", name: "grep", arguments: { pattern: "x" } });
+	});
+
 	it("keeps a sentence whole when tool calls start before its text arrives", async () => {
 		setCursorToolSource(() => [{ name: "echo", description: "Echo a label" }]);
 		const send = vi.fn(async (_text: string, options: {

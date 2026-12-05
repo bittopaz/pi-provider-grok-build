@@ -88,4 +88,12 @@ describe("logCursorToolArgs", () => {
 		expect(entry.raw).toBe("{\"edits\":");
 		expect(entry.translated).toEqual({});
 	});
+
+	it("marks a rejected line whose call never reached Pi", async () => {
+		const file = await logFile();
+		const env: Env = { PI_CURSOR_TOOL_ARGS_DEBUG: "1", PI_CURSOR_TOOL_ARGS_DEBUG_FILE: file };
+		await logCursorToolArgs({ toolCallId: "d", name: "grep", raw: {}, translated: {}, rejected: true }, env);
+		const entry = JSON.parse((await readFile(file, "utf8")).trim()) as Record<string, unknown>;
+		expect(entry.rejected).toBe(true);
+	});
 });

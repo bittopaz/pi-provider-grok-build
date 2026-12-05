@@ -14,6 +14,8 @@ export interface CursorToolArgsDebugEntry {
 	raw: unknown;
 	/** Arguments Pi receives, after file_path becomes path and write contents becomes content. */
 	translated: Record<string, unknown>;
+	/** True when the delivered arguments were empty and the call was answered directly without reaching Pi. */
+	rejected?: boolean;
 }
 
 export function cursorToolArgsDebugFile(env: Record<string, string | undefined> = process.env): string {

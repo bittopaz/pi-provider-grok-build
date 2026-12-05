@@ -52,6 +52,8 @@ Keep one model step's text and tool calls on the same message. Cursor starts tho
 
 For `read`, `write`, `edit`, `grep`, `find`, and `ls`, deliver a string `file_path` as `path` when `path` is absent. When both are strings, Pi receives `path`.
 
+An empty delivered argument set, for a tool whose input schema lists required fields, never parks and never reaches Pi. That call resolves with an error result that names the required fields and says to send the parameters inside the arguments object of the tool call. A schema without required fields, or arguments that carry any field, park as before. A rejected call counts toward the announced tool count of its step, so a sibling call that parked still delivers on the quiet gap rather than the stall.
+
 A `write` call that sends `contents` and omits `content` is delivered with that string as `content`. When both are strings, Pi receives `content`.
 
 An `edit` whose hunks carry `path` or `file_path` is delivered as one edit per file. That path is the top-level `path`. The hunks do not keep `path` or `file_path`. A hunk that omits both uses the top-level path. Pi sees one edit per file. Cursor still has one parked call. Join the Pi results back into that call.
@@ -72,7 +74,7 @@ When the SDK reports billed cents, set that message's provider total from the in
 
 A log stays off unless its env var is set. A trimmed lower-case value of empty, `0`, `false`, `no`, or `off` leaves it off. A failed write is swallowed.
 
-`PI_CURSOR_TOOL_ARGS_DEBUG` appends one JSON line per custom tool call to `PI_CURSOR_TOOL_ARGS_DEBUG_FILE`. The default path is `/tmp/cursor-tool-args-debug.jsonl`. On Windows the file is that name under the temp directory. The line holds the arguments Cursor delivered and the arguments Pi receives.
+`PI_CURSOR_TOOL_ARGS_DEBUG` appends one JSON line per custom tool call to `PI_CURSOR_TOOL_ARGS_DEBUG_FILE`. The default path is `/tmp/cursor-tool-args-debug.jsonl`. On Windows the file is that name under the temp directory. The line holds the arguments Cursor delivered and the arguments Pi receives. A line for a call rejected for empty arguments carries `rejected: true`.
 
 `PI_CURSOR_TURN_TRACE` appends JSON lines to `PI_CURSOR_TURN_TRACE_FILE`. The default path is `/tmp/pi-cursor-turn-trace.jsonl`. On Windows the file is that name under the temp directory. Each line has `elapsedMs` from the stream open and `sinceMs` from the previous line. Text and thinking deltas collapse while the same delta type continues inside 1000ms. The delta text stays out of the log. An end line carries the count and the span once the burst lasts. Appends to that file run one at a time.
 

@@ -4,6 +4,7 @@
 
 ### Fixed
 
+- Fixed an empty tool call landing in the transcript when the model nests a tool's parameters outside the arguments object and Cursor delivers no arguments. The call is answered directly with an error naming the required fields, so the model can correct the call in the same run, and a rejected call counts toward the step's announced count, so a sibling call that parked still delivers on the quiet gap rather than the 8-second stall.
 - Fixed a new question being ignored when a fresh agent replays a transcript longer than the context window. The replay drops the oldest turns until the latest user text fits, because a head cut was leaving the model on an older task.
 
 ## [0.0.7] - 2026-12-03

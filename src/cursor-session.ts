@@ -91,6 +91,10 @@ let driveToken = 0;
 let flushTimer: ReturnType<typeof setTimeout> | undefined;
 let stallTimer: ReturnType<typeof setTimeout> | undefined;
 let expectedToolCount: number | undefined;
+// Rejected calls that count toward the current step's announced set, keyed by call id so a
+// redelivery of a rejected id counts once. step-started clears it, so a rejection never
+// shortens a later step's set.
+const rejectedIds = new Set<string>();
 let stepOpen = false;
 let unwatch: (() => void) | undefined;
 let disposing: Promise<void> | undefined;
@@ -307,6 +311,17 @@ export async function runCursorTurn(turn: CursorTurn): Promise<void> {
 	}
 }
 
+// The model sometimes nests a tool's parameters beside the tool name instead of inside the
+// arguments object, and Cursor then delivers an empty argument map. Such a call cannot pass
+// Pi's schema, so it is answered directly and never parks.
+function emptyMissingRequired(spec: CursorToolSpec, args: Record<string, SDKJsonValue>): string[] | undefined {
+	if (Object.keys(args).length > 0) return undefined;
+	const required = spec.inputSchema?.required;
+	if (!Array.isArray(required)) return undefined;
+	const missing = required.filter((field): field is string => typeof field === "string");
+	return missing.length > 0 ? missing : undefined;
+}
+
 function customTools(specs: readonly CursorToolSpec[], signal: AbortSignal | undefined): Record<string, SDKCustomTool> {
 	const tools: Record<string, SDKCustomTool> = {};
 	for (const spec of specs) {
@@ -338,8 +353,28 @@ function customTools(specs: readonly CursorToolSpec[], signal: AbortSignal | und
 					});
 					return promise;
 				}
+				const missing = emptyMissingRequired(spec, args);
+				if (missing) {
+					const rejectId = namedId ?? randomUUID();
+					rejectedIds.add(rejectId);
+					void traceCursorTurn("execute", { name: spec.name, late: false, rejected: true });
+					void logCursorToolArgs({ toolCallId: rejectId, name: spec.name, raw: args, translated: {}, rejected: true });
+					resolveResult({
+						content: [{
+							type: "text",
+							text: `The ${spec.name} tool call arrived with no arguments. It requires ${missing.join(", ")}. Send the tool's parameters inside the arguments object of the tool call, not as fields beside the tool name.`,
+						}],
+						isError: true,
+					});
+					// A rejection can complete the announced set, so delivery must be re-armed.
+					scheduleFlush();
+					return promise;
+				}
 				void traceCursorTurn("execute", { name: spec.name, late: false });
 				const id = namedId ?? randomUUID();
+				// A call parking under an id cancels that id's rejection credit, so one
+				// physical call counts once whether it parked or was rejected.
+				rejectedIds.delete(id);
 				const park: Park = {
 					id,
 					name: spec.name,
@@ -491,7 +526,8 @@ function armStall(): void {
 }
 
 function announcedSetParked(fresh: readonly Park[]): boolean {
-	return expectedToolCount !== undefined && expectedToolCount > 0 && fresh.length >= expectedToolCount;
+	return expectedToolCount !== undefined && expectedToolCount > 0
+		&& fresh.length + rejectedIds.size >= expectedToolCount;
 }
 
 function scheduleFlush(): void {
@@ -526,13 +562,14 @@ function flushParks(): void {
 	if (!current || current.closed) return;
 	const fresh = freshParks();
 	if (fresh.length === 0) return;
-	if (expectedToolCount !== undefined && expectedToolCount > 0 && fresh.length < expectedToolCount) {
+	if (expectedToolCount !== undefined && expectedToolCount > 0 && fresh.length + rejectedIds.size < expectedToolCount) {
 		void traceCursorTurn("flush-held", { fresh: fresh.length, expected: expectedToolCount });
 		return;
 	}
 	void traceCursorTurn("flush", { fresh: fresh.length });
 	clearFlushTimer();
 	expectedToolCount = undefined;
+	rejectedIds.clear();
 	// The Pi stream closes on toolUse while wait() stays open. The next provider call resolves these parks.
 	current.blocks.close();
 	for (const park of fresh) {
@@ -673,6 +710,7 @@ function applyUpdate(update: InteractionUpdate, turn: CursorTurn): void {
 	// Clearing its timer here and not arming it again leaves the turn on Working.
 	if (update.type === "step-started") {
 		stepOpen = true;
+		rejectedIds.clear();
 		scheduleFlush();
 		return;
 	}
@@ -681,6 +719,7 @@ function applyUpdate(update: InteractionUpdate, turn: CursorTurn): void {
 		const current = sink;
 		if (!current || current.closed) return;
 		expectedToolCount = undefined;
+		rejectedIds.clear();
 		if (freshParks().length > 0) flushParks();
 		return;
 	}
@@ -815,6 +854,7 @@ async function dispose(): Promise<void> {
 	if (disposing) return disposing;
 	clearFlushTimer();
 	expectedToolCount = undefined;
+	rejectedIds.clear();
 	stepOpen = false;
 	splitEdits.clear();
 	const current = live;

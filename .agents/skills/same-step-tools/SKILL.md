@@ -17,7 +17,7 @@ Run the check when a change edits any of these in `src/cursor-session.ts`:
 - the `step-started` and `step-completed` arms of `applyUpdate`
 - the `execute` closure in `customTools`, where a closed sink rejects a call
 
-Leave the check alone for argument translation, usage, thinking text, and the side request. A turn that never receives step events is the turn-progress check. Text that arrives after the announced calls park is the whole-message check.
+Leave the check alone for argument translation, the empty-argument rejection that answers a call without parking it, usage, thinking text, and the side request. A turn that never receives step events is the turn-progress check. Text that arrives after the announced calls park is the whole-message check.
 
 ## Run
 

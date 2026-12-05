@@ -37,6 +37,7 @@ Each feature file starts with an H1 title and one paragraph describing the user-
 - [Set a thinking level](./thinking.md) covers `--thinking low` on `cursor/grok-4.6` when the saved catalog publishes thinking.
 - [Keep fast off](./fast.md) covers `fast=false` on `cursor/grok-4.6` when the saved catalog lists that value.
 - [Call a Pi tool through Cursor](./tool.md) covers a `read` tool call against a scratch file and a `fixture_marker` call registered by a second extension, proving every active Pi tool reaches Cursor.
+- [Reject an empty-argument tool call](./emptyargs.md) covers a grep call whose delivered arguments are empty being answered directly with an error naming the required fields, so no failed tool call lands in the transcript and the model corrects the call in the same run.
 - [Send a second message](./continue.md) covers two prompts in one Pi process.
 - [Count every model call](./usage.md) covers a `read` tool turn whose tool step and later reply each carry the calls since the previous message, while `totalTokens` stays that message's latest call.
 - [Ask for a side completion](./side-request.md) covers one prompt through the `./side-request` export and its temporary store cleanup.

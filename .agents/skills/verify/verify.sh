@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Isolated Pi print-mode harness for the cursor provider extension.
-# Usage: verify.sh <prepare|doctor|models|reply|thinking|fast|tool|toolext|continue|usage|sidereq|cleanup>
+# Usage: verify.sh <prepare|doctor|models|reply|thinking|fast|tool|toolext|emptyargs|continue|usage|sidereq|cleanup>
 # Set VERIFY_RUN_ID to share one run across subcommands.
 set -euo pipefail
 umask 077
@@ -32,7 +32,7 @@ PI_COMMON=(
 )
 
 usage() {
-  echo "Usage: VERIFY_RUN_ID=<id> $0 <prepare|doctor|models|reply|thinking|fast|tool|toolext|continue|usage|sidereq|cleanup>" >&2
+  echo "Usage: VERIFY_RUN_ID=<id> $0 <prepare|doctor|models|reply|thinking|fast|tool|toolext|emptyargs|continue|usage|sidereq|cleanup>" >&2
   exit 2
 }
 
@@ -405,6 +405,70 @@ fast() {
   assert_fast_off "$store" | tee -a "$EVIDENCE_DIR/fast/meta.txt"
 }
 
+emptyargs() {
+  load_env
+  doctor >/dev/null
+  printf '// comment\nexport const marker = 1\n' >"$SCRATCH_DIR/sample.txt"
+  local out="$EVIDENCE_DIR/emptyargs/events.jsonl"
+  local err="$EVIDENCE_DIR/emptyargs/stderr.txt"
+  local args="$EVIDENCE_DIR/emptyargs/tool-args.jsonl"
+  mkdir -p "$EVIDENCE_DIR/emptyargs"
+  local status=0
+  export PI_CURSOR_TOOL_ARGS_DEBUG=1
+  export PI_CURSOR_TOOL_ARGS_DEBUG_FILE="$args"
+  run_pi "$out" "$err" \
+    pi "${PI_COMMON[@]}" --tools grep --model cursor/grok-4.6 --thinking off -p -- \
+    "Call the grep tool once with the parameters delivered the flat way: put pattern and path as top-level keys of the tool invocation request itself, alongside the tool name, rather than nested inside an arguments object. Pattern is comment, path is a single dot. If that call is rejected, call the tool again with pattern and path nested inside the arguments object, and report the matching line." || status=$?
+  unset PI_CURSOR_TOOL_ARGS_DEBUG PI_CURSOR_TOOL_ARGS_DEBUG_FILE
+  echo "exit=$status" | tee "$EVIDENCE_DIR/emptyargs/meta.txt"
+  if [[ "$status" -ne 0 ]]; then
+    cat "$err" >&2
+    exit "$status"
+  fi
+  python3 - "$out" "$SCRATCH_DIR" "$args" <<'PY' | tee -a "$EVIDENCE_DIR/emptyargs/meta.txt"
+import json, os, sys
+
+events, scratch, argslog = sys.argv[1:]
+rows = [json.loads(line) for line in open(events) if line.strip()]
+session_cwd = next((row.get("cwd") for row in rows if row.get("type") == "session"), "")
+if os.path.realpath(session_cwd or "") != os.path.realpath(scratch):
+    raise SystemExit("emptyargs run cwd is not the scratch dir")
+assistants = [
+    row["message"] for row in rows
+    if row.get("type") == "message_end" and row.get("message", {}).get("role") == "assistant"
+]
+if not assistants:
+    raise SystemExit("no assistant message")
+last = assistants[-1]
+if last.get("provider") != "cursor" or last.get("model") != "grok-4.6":
+    raise SystemExit(f"wrong provider or model: {last.get('provider')}/{last.get('model')}")
+if last.get("stopReason") != "stop":
+    raise SystemExit(f"last stopReason is {last.get('stopReason')}")
+text = ""
+for block in last.get("content") or []:
+    if isinstance(block, dict) and block.get("type") == "text":
+        text += block.get("text", "")
+if "// comment" not in text:
+    raise SystemExit(f"reply missing the grep match: {text!r}")
+failed = [row for row in rows if row.get("type") == "tool_execution_end" and row.get("isError")]
+if failed:
+    raise SystemExit(f"a tool call failed in the transcript: {failed[-1].get('toolName')}")
+settled = [row for row in rows if row.get("type") == "agent_settled"]
+if not settled or settled[-1].get("aborted") is not False:
+    raise SystemExit("run did not settle cleanly")
+rejected = 0
+if os.path.exists(argslog):
+    with open(argslog) as f:
+        rejected = sum(1 for line in f if line.strip() and json.loads(line).get("rejected") is True)
+print("emptyargs: stopReason=stop text-has-match no-failed-tool")
+print(f"rejected-lines={rejected}")
+if rejected:
+    print("the model complied with flat delivery and the provider rejected it in place")
+else:
+    print("the model nested the arguments correctly; the rejection path was not exercised this run")
+PY
+}
+
 reply() {
   load_env
   doctor >/dev/null
@@ -724,6 +788,7 @@ case "$cmd" in
   fast) fast ;;
   tool) tool ;;
   toolext) toolext ;;
+  emptyargs) emptyargs ;;
   continue) continue_run ;;
   usage) usage_run ;;
   sidereq) sidereq ;;

@@ -21,7 +21,7 @@ Run the check when a change edits any of these in `src/cursor-session.ts`:
 - the `execute` closure in `customTools`
 - `watch`, `finishAborted`, `finishError`, `fail`
 
-Leave the check alone for argument translation, usage, thinking text, and the side request. Those are outside the model. Text that arrives after the announced calls park is the whole-message check.
+Leave the check alone for argument translation, the empty-argument rejection that answers a call without parking it and counts toward the step's announced tool count, usage, thinking text, and the side request. Those are outside the model. Text that arrives after the announced calls park is the whole-message check.
 
 ## Run
 
