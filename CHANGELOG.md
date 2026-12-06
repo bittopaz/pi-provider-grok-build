@@ -8,6 +8,7 @@
 
 ### Fixed
 
+- Fixed auto-compact on a finished reply whose latest call still fits the window. Pi reads input plus cache read as that reply's prompt, and a tool loop was reporting the sum of every call there. The reply keeps the latest prompt. Earlier calls are session usage, so the footer still counts them and the dollar total still prices them.
 - Fixed a one-off completion (`ctx.modelRegistry.streamSimple` or `complete` on the registered provider) taking over the session's Cursor agent: it disposed the warm agent so the next turn replayed and re-billed the whole transcript, advertised the session's tools to a caller that cannot run them, and a user turn arriving during the call left it stranded forever. A one-off call now runs on its own throwaway agent with no tools and cannot touch session state.
 
 ### Removed

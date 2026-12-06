@@ -74,7 +74,7 @@ A user message that arrives while a tool call is parked is steered into that run
 
 ## Usage
 
-Each assistant message records the model calls since the previous message, with `totalTokens` set to that message's latest call, and cache tokens that do not fit inside the input count stay on the message and are priced at the cache rates.
+Each assistant message records the model calls since the previous message. `totalTokens` is that message's latest call. `usage.cost` prices every call. On `message_end`, `input` and `cacheRead` become the latest call, because Pi treats that sum as one prompt and compacts a finished reply when it passes the window. Earlier calls are appended with `appendUsage`, which Pi does not send as context, so the footer still counts them. The assistant message keeps the price of every call. Cache tokens that do not fit inside a call's input count are priced at the cache rates on that message.
 
 When the SDK reports billed cents, set that message's provider total from the increase in charged cents, divided by 100, after subtracting catalog dollars already on screen for that agent. A cost whose charged cents are zero is a charge of zero and replaces the catalog estimate. A missing cost leaves that estimate. Charged cents only move up, so a later reading below the cents already applied, including zero, does not lower the footer. A new agent starts that mark at zero and does not subtract catalog dollars already stored on earlier messages. Still fill the input, output, and cache costs from the published rates. Do not replace a provider total with the rate total.
 

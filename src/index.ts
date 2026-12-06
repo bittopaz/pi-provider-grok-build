@@ -3,7 +3,7 @@ import { getAgentDir, type ExtensionAPI, type ToolInfo } from "@earendil-works/p
 import { normalizeCursorApiKey } from "./cursor-api-key.js";
 import { fallbackCursorModel, loadCursorModels, rememberedCursorModels } from "./cursor-models.js";
 import { resetCursorSession, setCursorSessionId, setCursorToolSource, streamCursor } from "./cursor-provider.js";
-import type { CursorToolSpec } from "./cursor-session.js";
+import { appendEarlierCursorCalls, type CursorToolSpec } from "./cursor-session.js";
 
 function plainSchema(parameters: unknown): Record<string, SDKJsonValue> | undefined {
 	try {
@@ -102,6 +102,12 @@ export default function (pi: ExtensionAPI) {
 	});
 	pi.on("session_shutdown", () => {
 		void resetCursorSession();
+	});
+	pi.on("message_end", (event) => {
+		if (event.message.role !== "assistant") return;
+		appendEarlierCursorCalls(event.message, (kind, provider, model, usage) => {
+			pi.appendUsage({ kind, provider, model, usage });
+		});
 	});
 	pi.registerProvider("cursor", {
 		name: "Cursor",

@@ -23,6 +23,7 @@ vi.mock("@cursor/sdk", () => ({
 import { cursorModelFromListItem } from "../src/cursor-models.js";
 import { withMutedSdkOutput } from "../src/cursor-output.js";
 import { resetCursorSession, setCursorToolSource, streamCursor } from "../src/cursor-provider.js";
+import { appendEarlierCursorCalls } from "../src/cursor-session.js";
 
 describe("streamCursor", () => {
 	beforeEach(async () => {
@@ -323,7 +324,7 @@ describe("streamCursor", () => {
 		expect(message.usage.cost.totalFromProvider).not.toBe(true);
 	});
 
-	it("keeps the summed prompt when the calls exceed the context window", async () => {
+	it("keeps the latest prompt when earlier calls would cross the window", async () => {
 		const grok = {
 			...model,
 			id: "grok-4.7",
@@ -348,10 +349,19 @@ describe("streamCursor", () => {
 		]), { apiKey: "test-key" }).result();
 
 		const spend = (2 * 100_000 + 6 * 30 + 0.5 * 700_000) / 1_000_000;
-		expect(message.usage.input + message.usage.cacheRead).toBe(800_000);
-		expect(message.usage.output).toBe(30);
+		expect(message.usage.cost.total).toBeCloseTo(spend, 10);
+		const appended: { input: number; output: number; cacheRead: number; cost: { total: number } }[] = [];
+		appendEarlierCursorCalls(message, (_kind, _provider, _model, usage) => {
+			appended.push(usage);
+		});
+		expect(message.usage.input + message.usage.cacheRead).toBe(400_000);
+		expect(message.usage.output).toBe(20);
 		expect(message.usage.totalTokens).toBe(400_020);
 		expect(message.usage.cost.total).toBeCloseTo(spend, 10);
+		expect(appended).toHaveLength(1);
+		expect(appended[0]?.input + appended[0]?.cacheRead).toBe(400_000);
+		expect(appended[0]?.output).toBe(10);
+		expect(appended[0]?.cost.total).toBe(0);
 	});
 
 	it("reports a prompt past the window when the last call does not fit", async () => {
@@ -373,7 +383,12 @@ describe("streamCursor", () => {
 			{ role: "user", content: "ping", timestamp: 1 },
 		]), { apiKey: "test-key" }).result();
 
+		const appended: { input: number; cacheRead: number }[] = [];
+		appendEarlierCursorCalls(message, (_kind, _provider, _model, usage) => {
+			appended.push(usage);
+		});
 		expect(message.usage.input + message.usage.cacheRead).toBeGreaterThan(500_000);
+		expect(appended[0]?.input + appended[0]?.cacheRead).toBeGreaterThan(500_000);
 	});
 
 	it("keeps going when abort cancellation fails", async () => {
