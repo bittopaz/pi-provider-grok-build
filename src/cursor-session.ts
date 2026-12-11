@@ -656,6 +656,28 @@ function scheduleFlush(): void {
 	}, FLUSH_QUIET_MS);
 }
 
+const SENTENCE_END = /[.!?:;…。！？：；)\]}）】》"'`”’»]/u;
+const SENTENCE_BOUNDARY = new RegExp(SENTENCE_END.source + "[ \\t\\r]*", "gu");
+const HOLD_TAIL_MAX_CHARS = 2000;
+
+// Returns the trailing fragment of a text that does not end a sentence, or
+// undefined when the text ends sentence-final, ends at a paragraph break, has
+// no sentence boundary at all, or the fragment exceeds the hold cap. The kept
+// prose keeps the whitespace after the last boundary; the fragment starts at
+// its first non-whitespace character.
+function tornTail(text: string): string | undefined {
+	if (text.endsWith("\n")) return undefined;
+	const trimmed = text.replace(/[ \t\r]+$/u, "");
+	if (!trimmed) return undefined;
+	if (SENTENCE_END.test(trimmed.charAt(trimmed.length - 1))) return undefined;
+	let end = 0;
+	for (const match of trimmed.matchAll(SENTENCE_BOUNDARY)) end = match.index + match[0].length;
+	if (end === 0) return undefined;
+	const tail = trimmed.slice(end);
+	if (!tail || tail.length > HOLD_TAIL_MAX_CHARS) return undefined;
+	return tail;
+}
+
 function flushParks(): void {
 	const current = sink;
 	if (!current || current.closed) return;
@@ -669,6 +691,28 @@ function flushParks(): void {
 	clearFlushTimer();
 	expectedToolCount = undefined;
 	rejectedIds.clear();
+	// A tail that does not end a sentence is torn by this tool call: the rest
+	// of the sentence is generated only after the result, on the next provider
+	// call this close guarantees. Hold the fragment so that call opens with it,
+	// and this message closes on finished prose. The truncated block rides the
+	// text_end and thinking_end events, so the retraction reaches live
+	// rendering and the stored transcript alike.
+	const last = current.partial.content.at(-1);
+	if (last?.type === "text") {
+		const tail = tornTail(last.text);
+		if (tail !== undefined) {
+			last.text = last.text.slice(0, last.text.length - tail.length);
+			held.text = `${tail}${held.text}`;
+			void traceCursorTurn("tail-held", { kind: "text", chars: tail.length });
+		}
+	} else if (last?.type === "thinking") {
+		const tail = tornTail(last.thinking);
+		if (tail !== undefined) {
+			last.thinking = last.thinking.slice(0, last.thinking.length - tail.length);
+			holdThinking(tail);
+			void traceCursorTurn("tail-held", { kind: "thinking", chars: tail.length });
+		}
+	}
 	// The Pi stream closes on toolUse while wait() stays open. The next provider call resolves these parks.
 	current.blocks.close();
 	for (const park of fresh) {

@@ -798,6 +798,183 @@ describe("streamCursor", () => {
 		expect(steer).toHaveBeenCalledWith("pls do this in a rex split right window in this tab");
 	});
 
+	it("holds a torn text tail off the tool message and prepends it to the next one", async () => {
+		setCursorToolSource(() => [{ name: "echo", description: "Echo a label" }]);
+		const send = vi.fn(async (_text: string, options: {
+			onDelta?: (event: { update: { type: string; text?: string; callCount?: number; stepId?: number } }) => void;
+			local?: { customTools?: { echo?: { execute: (args: { label: string }, context: { toolCallId: string }) => Promise<unknown> } } };
+		}) => {
+			const execute = options.local?.customTools?.echo?.execute;
+			if (!execute) throw new Error("expected an echo custom tool");
+			options.onDelta?.({ update: { type: "step-started", stepId: 1 } });
+			options.onDelta?.({ update: { type: "tool-requests-listed", callCount: 1 } });
+			const pending = execute({ label: "run" }, { toolCallId: "call-1" });
+			options.onDelta?.({ update: { type: "text-delta", text: "The pin is set. Next I collect" } });
+			return {
+				wait: () => pending.then(() => {
+					options.onDelta?.({ update: { type: "text-delta", text: " the first cause." } });
+					return { status: "finished" as const, result: "" };
+				}),
+				cancel: async () => undefined,
+			};
+		});
+		finishedAgent(send);
+
+		const called = await streamCursor(model, transcript([
+			{ role: "user", content: "collect the causes", timestamp: 1 },
+		]), { apiKey: "test-key" }).result();
+
+		expect(called.stopReason).toBe("toolUse");
+		expect(called.content).toEqual([
+			{ type: "text", text: "The pin is set. " },
+			{ type: "toolCall", id: "call-1", name: "echo", arguments: { label: "run" } },
+		]);
+
+		const continued = await streamCursor(model, transcript([
+			{ role: "user", content: "collect the causes", timestamp: 1 },
+			{
+				role: "assistant",
+				content: called.content,
+				api: "cursor-sdk",
+				provider: "cursor",
+				model: model.id,
+				usage: called.usage,
+				stopReason: "toolUse",
+				timestamp: 2,
+			},
+			{
+				role: "toolResult",
+				toolCallId: "call-1",
+				toolName: "echo",
+				content: [{ type: "text", text: "log" }],
+				isError: false,
+				timestamp: 3,
+			},
+		]), { apiKey: "test-key" }).result();
+
+		expect(continued.stopReason).toBe("stop");
+		expect(continued.content).toEqual([{ type: "text", text: "Next I collect the first cause." }]);
+	});
+
+	it("holds a torn thinking tail off the tool message and prepends it to the next one", async () => {
+		setCursorToolSource(() => [{ name: "echo", description: "Echo a label" }]);
+		const send = vi.fn(async (_text: string, options: {
+			onDelta?: (event: { update: { type: string; text?: string; callCount?: number; stepId?: number } }) => void;
+			local?: { customTools?: { echo?: { execute: (args: { label: string }, context: { toolCallId: string }) => Promise<unknown> } } };
+		}) => {
+			const execute = options.local?.customTools?.echo?.execute;
+			if (!execute) throw new Error("expected an echo custom tool");
+			options.onDelta?.({ update: { type: "step-started", stepId: 1 } });
+			options.onDelta?.({ update: { type: "tool-requests-listed", callCount: 1 } });
+			const pending = execute({ label: "run" }, { toolCallId: "call-1" });
+			options.onDelta?.({ update: { type: "thinking-delta", text: "I need the file. Let me read the first" } });
+			return {
+				wait: () => pending.then(() => {
+					options.onDelta?.({ update: { type: "thinking-delta", text: " page of the report." } });
+					return { status: "finished" as const, result: "" };
+				}),
+				cancel: async () => undefined,
+			};
+		});
+		finishedAgent(send);
+
+		const called = await streamCursor(model, transcript([
+			{ role: "user", content: "collect the causes", timestamp: 1 },
+		]), { apiKey: "test-key" }).result();
+
+		expect(called.stopReason).toBe("toolUse");
+		expect(called.content).toEqual([
+			{ type: "thinking", thinking: "I need the file. " },
+			{ type: "toolCall", id: "call-1", name: "echo", arguments: { label: "run" } },
+		]);
+
+		const continued = await streamCursor(model, transcript([
+			{ role: "user", content: "collect the causes", timestamp: 1 },
+			{
+				role: "assistant",
+				content: called.content,
+				api: "cursor-sdk",
+				provider: "cursor",
+				model: model.id,
+				usage: called.usage,
+				stopReason: "toolUse",
+				timestamp: 2,
+			},
+			{
+				role: "toolResult",
+				toolCallId: "call-1",
+				toolName: "echo",
+				content: [{ type: "text", text: "log" }],
+				isError: false,
+				timestamp: 3,
+			},
+		]), { apiKey: "test-key" }).result();
+
+		expect(continued.stopReason).toBe("stop");
+		expect(continued.content).toEqual([{ type: "thinking", thinking: "Let me read the first page of the report." }]);
+	});
+
+	it("leaves a sentence-final text tail on the tool message", async () => {
+		setCursorToolSource(() => [{ name: "echo", description: "Echo a label" }]);
+		const send = vi.fn(async (_text: string, options: {
+			onDelta?: (event: { update: { type: string; text?: string; callCount?: number; stepId?: number } }) => void;
+			local?: { customTools?: { echo?: { execute: (args: { label: string }, context: { toolCallId: string }) => Promise<unknown> } } };
+		}) => {
+			const execute = options.local?.customTools?.echo?.execute;
+			if (!execute) throw new Error("expected an echo custom tool");
+			options.onDelta?.({ update: { type: "step-started", stepId: 1 } });
+			options.onDelta?.({ update: { type: "tool-requests-listed", callCount: 1 } });
+			const pending = execute({ label: "run" }, { toolCallId: "call-1" });
+			options.onDelta?.({ update: { type: "text-delta", text: "The pin is set." } });
+			return {
+				wait: () => pending.then(() => ({ status: "finished" as const, result: "" })),
+				cancel: async () => undefined,
+			};
+		});
+		finishedAgent(send);
+
+		const called = await streamCursor(model, transcript([
+			{ role: "user", content: "collect the causes", timestamp: 1 },
+		]), { apiKey: "test-key" }).result();
+
+		expect(called.stopReason).toBe("toolUse");
+		expect(called.content).toEqual([
+			{ type: "text", text: "The pin is set." },
+			{ type: "toolCall", id: "call-1", name: "echo", arguments: { label: "run" } },
+		]);
+	});
+
+	it("leaves an over-long torn tail on the tool message", async () => {
+		setCursorToolSource(() => [{ name: "echo", description: "Echo a label" }]);
+		const fragment = `Next ${"x".repeat(2100)}`;
+		const send = vi.fn(async (_text: string, options: {
+			onDelta?: (event: { update: { type: string; text?: string; callCount?: number; stepId?: number } }) => void;
+			local?: { customTools?: { echo?: { execute: (args: { label: string }, context: { toolCallId: string }) => Promise<unknown> } } };
+		}) => {
+			const execute = options.local?.customTools?.echo?.execute;
+			if (!execute) throw new Error("expected an echo custom tool");
+			options.onDelta?.({ update: { type: "step-started", stepId: 1 } });
+			options.onDelta?.({ update: { type: "tool-requests-listed", callCount: 1 } });
+			const pending = execute({ label: "run" }, { toolCallId: "call-1" });
+			options.onDelta?.({ update: { type: "text-delta", text: `The pin is set. ${fragment}` } });
+			return {
+				wait: () => pending.then(() => ({ status: "finished" as const, result: "" })),
+				cancel: async () => undefined,
+			};
+		});
+		finishedAgent(send);
+
+		const called = await streamCursor(model, transcript([
+			{ role: "user", content: "collect the causes", timestamp: 1 },
+		]), { apiKey: "test-key" }).result();
+
+		expect(called.stopReason).toBe("toolUse");
+		expect(called.content).toEqual([
+			{ type: "text", text: `The pin is set. ${fragment}` },
+			{ type: "toolCall", id: "call-1", name: "echo", arguments: { label: "run" } },
+		]);
+	});
+
 	it("delivers the parked tool call when the announced count is never met", async () => {
 		setCursorToolSource(() => [{ name: "read", description: "Read file contents" }]);
 		let toolResult: Promise<unknown> | undefined;
