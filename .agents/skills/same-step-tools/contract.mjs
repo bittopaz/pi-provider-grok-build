@@ -45,10 +45,30 @@ has(
 );
 
 const update = bodyOf("function applyUpdate");
-const started = update.indexOf('update.type === "step-started"');
-const completed = update.indexOf('update.type === "step-completed"');
-has("start", started >= 0 && update.slice(started, started + 240).includes("stepOpen = true") && update.slice(started, started + 240).includes("scheduleFlush()"));
-has("complete", completed >= 0 && update.slice(completed, completed + 280).includes("stepOpen = false") && update.slice(completed, completed + 280).includes("flushParks()"));
+
+// One arm of applyUpdate, brace-matched. The step arms carry more bookkeeping
+// than they used to (the rejection credits, stepHasAnswer), so a fixed-width
+// window after the update type no longer holds the arm's own statements.
+function armOf(marker) {
+  const at = update.indexOf(marker);
+  if (at < 0) return "";
+  const brace = update.indexOf("{", at);
+  let depth = 0;
+  for (let i = brace; i < update.length; i += 1) {
+    const char = update[i];
+    if (char === "{") depth += 1;
+    else if (char === "}") {
+      depth -= 1;
+      if (depth === 0) return update.slice(brace, i + 1);
+    }
+  }
+  return "";
+}
+
+const startedArm = armOf('update.type === "step-started"');
+const completedArm = armOf('update.type === "step-completed"');
+has("start", startedArm.includes("stepOpen = true") && startedArm.includes("scheduleFlush()"));
+has("complete", completedArm.includes("stepOpen = false") && completedArm.includes("flushParks()"));
 
 if (missing.length === 0) {
   process.stdout.write("contract ok\n");

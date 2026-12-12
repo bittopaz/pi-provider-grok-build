@@ -56,7 +56,7 @@ Move the sync commit below only after you have reread the covered functions at t
 
 ## Coverage
 
-Sync commit: `451bdc6c48985ca3239916e0d0be26aaf2bc2f40`
+Sync commit: `adeab3adb37d33070954a013a431457aa3acc41f`
 
 | Action | Code |
 | --- | --- |
@@ -74,6 +74,7 @@ The model is finite. These bounds are the scope, not a claim about a longer sent
 - One text delta in the tool-list callback, and one text delta on the next task.
 - The next task runs before `FLUSH_QUIET_MS`. A text delta that arrives after that quiet gap is outside the model. `held.text` can still prefix the next reply in that case.
 - The announced set is already parked when the first text delta arrives, so the 8s stall returns without delivering this sentence. A short set, `step-completed`, steer, and abort are outside the model.
+- The tool-call close holds a torn text or thinking tail for the next provider call, by design. That hold moves the tail of a block that already streamed, not a later delta, so it is outside this model.
 - The next text callback may never come. That is `SkipTail`.
 
 A pass covers this model under those bounds. It does not cover the whole session.

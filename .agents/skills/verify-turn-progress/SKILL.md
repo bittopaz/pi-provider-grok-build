@@ -59,7 +59,7 @@ Move the sync commit below only after you have reread the covered functions at t
 
 ## Coverage
 
-Sync commit: `451bdc6c48985ca3239916e0d0be26aaf2bc2f40`
+Sync commit: `adeab3adb37d33070954a013a431457aa3acc41f`
 
 | Action | Code |
 | --- | --- |
@@ -89,6 +89,8 @@ The model is finite. These bounds are the scope, not a claim about larger steps:
 - Pi returns a result for every tool call that step delivered, including every file of a split edit.
 - Abort, a second tool call, the list, text, retry, a run failure, and which follow-up Pi sends are optional. They may never happen.
 - The quiet timer, a reply when nothing is parked, and the follow-up reply are fair. Once one of those stays enabled, the runtime takes it.
+- The 120-second run-silence timer is outside the model. It only adds another error close, so it cannot create a hang the model misses.
+- A storm replay, where Cursor ended the turn while a delivered tool still ran and continued the run, rejects the parks and replays on a fresh agent. That path is outside the model.
 
 A pass covers this model under those bounds. It does not cover a follow-up that parks new tools, a split edit whose results arrive one file at a time, two provider calls overlapping `getUsage`, argument translation, usage, or thinking text. A partial split edit is the closest next target: `resolvePark` waits for every file, `resumeParked` opens the sink, and the drive already waiting is blocked on the park that is still short a file.
 

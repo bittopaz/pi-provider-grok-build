@@ -54,11 +54,11 @@ Move the sync commit below only after you have reread the covered functions at t
 
 ## Coverage
 
-Sync commit: `451bdc6c48985ca3239916e0d0be26aaf2bc2f40`
+Sync commit: `adeab3adb37d33070954a013a431457aa3acc41f`
 
 | Action | Code |
 | --- | --- |
-| `StepStart` | `applyUpdate` on `step-started`, then `clearFlushTimer` |
+| `StepStart` | `applyUpdate` on `step-started`, then `scheduleFlush`, which clears the quiet timer for a short set |
 | `Execute` | `customTools` `execute`, then `scheduleFlush` |
 | `TimerFire` | the `FLUSH_QUIET_MS` callback in `scheduleFlush` |
 | `StallFire` | the `FLUSH_STALL_MS` callback in `armStall`, then `flushParks` for a short set |
