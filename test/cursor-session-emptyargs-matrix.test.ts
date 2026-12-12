@@ -9,6 +9,10 @@ vi.mock("@cursor/sdk", () => ({
 	JsonlLocalAgentStore: class { constructor(_r: string) {} },
 }));
 import { resetCursorSession, setCursorToolSource, streamCursor } from "../src/cursor-provider.js";
+import { setCursorIsolateHost } from "../src/cursor-isolate.js";
+import { createInProcessIsolateHost } from "../src/cursor-isolate-inprocess.js";
+
+setCursorIsolateHost(createInProcessIsolateHost());
 
 type Execute = (args: Record<string, unknown>, context: { toolCallId: string }) => Promise<unknown>;
 type Options = { onDelta?: (e: { update: { type: string; callCount?: number } }) => void; local?: { customTools?: { grep?: { execute: Execute } } } };

@@ -4,6 +4,8 @@
 
 ### Fixed
 
+- Fixed a Cursor agent that stops answering freezing the whole session. The agent runs in its own process. If that process stops responding, it is killed and the turn fails so the session can retry on a fresh agent. A reply that stays open with no update for two minutes is killed the same way.
+
 - Fixed an assistant sentence torn across a tool call. Cursor starts tool calls mid-sentence and the continuation streams only after the result, so the message closed on a fragment and the rest landed on the next reply. A text or thinking tail that does not end a sentence now moves to the next message, which opens with the fragment, so the continuation reads as one sentence and the tool call sits after finished prose.
 
 - Fixed an agent reply appearing twice when Cursor regenerates its answer. A rewrite can arrive inside the same model call or in a turn Cursor continues on its own, and both drafts landed on one Pi message. The reply now keeps the streamed answer, the rewrite is cancelled, and a tool step that is still announced is not mistaken for a rewrite.

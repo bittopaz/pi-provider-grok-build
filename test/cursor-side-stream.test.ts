@@ -15,6 +15,10 @@ vi.mock("@cursor/sdk", () => ({
 }));
 
 import { resetCursorSession, setCursorSessionId, setCursorToolSource, streamCursor } from "../src/cursor-provider.js";
+import { setCursorIsolateHost } from "../src/cursor-isolate.js";
+import { createInProcessIsolateHost } from "../src/cursor-isolate-inprocess.js";
+
+setCursorIsolateHost(createInProcessIsolateHost());
 
 const SESSION = { apiKey: "test-key", sessionId: "session-1" } as const;
 

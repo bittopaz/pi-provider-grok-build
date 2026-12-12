@@ -19,6 +19,10 @@ vi.mock("@cursor/sdk", () => ({
 }));
 
 import { resetCursorSession, setCursorToolSource, streamCursor } from "../src/cursor-provider.js";
+import { setCursorIsolateHost } from "../src/cursor-isolate.js";
+import { createInProcessIsolateHost } from "../src/cursor-isolate-inprocess.js";
+
+setCursorIsolateHost(createInProcessIsolateHost());
 
 type ToolResult = { content?: { type: string; text?: string }[]; isError?: boolean };
 type Exec = (args: Record<string, unknown>, context: { toolCallId?: string }) => Promise<ToolResult>;

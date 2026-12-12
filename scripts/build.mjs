@@ -166,6 +166,8 @@ async function main() {
 	await rm(stagingDir, RM_OPTIONS);
 	await compileToStaging(cwd, stagingDir);
 	await publishStaging(stagingDir, join(cwd, "dist"));
+	const childEntry = join(cwd, "dist", "cursor-isolate-child.js");
+	if (!existsSync(childEntry)) throw new Error(`isolate child entry missing at ${childEntry}`);
 }
 
 main().catch((error) => {

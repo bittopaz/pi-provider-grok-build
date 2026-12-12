@@ -1,0 +1,482 @@
+import { spawn, type ChildProcess } from "node:child_process";
+import { randomUUID } from "node:crypto";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import type { RunResult } from "@cursor/sdk";
+import {
+	IsolateUnavailableError,
+	currentIsolateClocks,
+	parseChildMessage,
+	type ChildToParent,
+	type CursorIsolate,
+	type CursorIsolateHost,
+	type CursorIsolateRun,
+	type IsolateClocks,
+	type IsolateDeathReason,
+	type IsolateEvent,
+	type IsolateInit,
+	type IsolateTool,
+	type IsolateToolSpec,
+	type ParentToChild,
+	type SteerOutcome,
+} from "./cursor-isolate.js";
+import { createIsolateSupervisor, type IsolateSupervisor } from "./cursor-isolate-supervisor.js";
+
+export type IsolateLaunch = {
+	scriptPath?: string;
+	execPath?: string;
+	storePrefix?: string;
+	limits?: Partial<IsolateClocks>;
+};
+
+type Waiter = {
+	resolve: (message: ChildToParent) => void;
+	reject: (error: unknown) => void;
+};
+
+type RunWaiter = {
+	resolve: (result: RunResult) => void;
+	reject: (error: unknown) => void;
+};
+
+type RunSlot = {
+	id: string;
+	settled?: RunResult;
+	waiters: RunWaiter[];
+	proxy: CursorIsolateRun;
+};
+
+type ExitStatus = { code: number | null; signal: NodeJS.Signals | null };
+
+const childStdio: ["ignore", "ignore", "ignore", "ipc"] = ["ignore", "ignore", "ignore", "ipc"];
+
+export function createChildIsolateHost(launch: IsolateLaunch = {}): CursorIsolateHost {
+	const clocks = currentIsolateClocks(launch.limits);
+	const scriptPath = launch.scriptPath ?? fileURLToPath(new URL("./cursor-isolate-child.js", import.meta.url));
+	const execPath = launch.execPath ?? process.execPath;
+	const storePrefix = launch.storePrefix ?? "pi-cursor-";
+	return {
+		acquire: (init) => startIsolate({ scriptPath, execPath, storePrefix, clocks, init }),
+	};
+}
+
+async function startIsolate(launch: {
+	scriptPath: string;
+	execPath: string;
+	storePrefix: string;
+	clocks: IsolateClocks;
+	init: IsolateInit;
+}): Promise<CursorIsolate> {
+	const storeDir = await mkdtemp(join(tmpdir(), launch.storePrefix));
+	let child: ChildProcess;
+	try {
+		child = spawn(launch.execPath, [launch.scriptPath], {
+			stdio: childStdio,
+			detached: true,
+			env: childEnvironment(),
+		});
+	} catch (error) {
+		await rm(storeDir, { recursive: true, force: true }).catch(() => undefined);
+		throw new IsolateUnavailableError("boot", errorText(error));
+	}
+	return bindChild(child, storeDir, launch.clocks, launch.init);
+}
+
+function childEnvironment(): NodeJS.ProcessEnv {
+	const env: NodeJS.ProcessEnv = { ...process.env };
+	if (process.versions.bun) env.BUN_BE_BUN = "1";
+	return env;
+}
+
+function bindChild(child: ChildProcess, storeDir: string, clocks: IsolateClocks, init: IsolateInit): Promise<CursorIsolate> {
+	let death: IsolateUnavailableError | undefined;
+	let ready = false;
+	let disposing = false;
+	let killed = false;
+	let emitted = false;
+	let exitStatus: ExitStatus | undefined;
+	let supervisor: IsolateSupervisor | undefined;
+	let disposePromise: Promise<void> | undefined;
+	let disposeFinish: (() => void) | undefined;
+	let onDelta: ((update: ChildToParent & { kind: "delta" }) => void) | undefined;
+	let activeTools: Record<string, IsolateTool> = {};
+	const waiters = new Map<string, Waiter>();
+	const runs = new Map<string, RunSlot>();
+	const earlyResults = new Map<string, RunResult>();
+	const listeners: Array<(event: IsolateEvent) => void> = [];
+	let resolveExited: (status: ExitStatus) => void = () => undefined;
+	const exited = new Promise<ExitStatus>((resolve) => {
+		resolveExited = resolve;
+	});
+	const bootTimer = setTimeout(() => {
+		die("boot", "Cursor agent isolate was not ready.");
+	}, clocks.bootMs);
+
+	function die(reason: IsolateDeathReason, detail: string): void {
+		if (death) return;
+		death = new IsolateUnavailableError(reason, detail);
+		supervisor?.stop();
+		clearTimeout(bootTimer);
+		killGroup();
+		const error = death;
+		for (const waiter of waiters.values()) waiter.reject(error);
+		waiters.clear();
+		for (const slot of runs.values()) {
+			const pending = slot.waiters;
+			slot.waiters = [];
+			for (const waiter of pending) waiter.reject(error);
+		}
+		if (!disposing && !emitted && (reason === "wedged" || reason === "crashed" || reason === "protocol")) {
+			emitted = true;
+			const event: IsolateEvent = { kind: reason, detail };
+			for (const listener of [...listeners]) listener(event);
+		}
+	}
+
+	function killGroup(): void {
+		if (killed) return;
+		killed = true;
+		const pid = child.pid;
+		if (pid === undefined || pid <= 0) return;
+		try {
+			process.kill(-pid, "SIGKILL");
+		} catch (error) {
+			if (isErrno(error, "ESRCH")) return;
+			try {
+				process.kill(pid, "SIGKILL");
+			} catch {
+				// The process is already gone.
+			}
+		}
+	}
+
+		function post(message: ParentToChild): boolean {
+		if (!child.connected) return false;
+		try {
+			return child.send(message);
+		} catch {
+			return false;
+		}
+	}
+
+	function rpc(message: ParentToChild): Promise<ChildToParent> {
+		if (death) return Promise.reject(death);
+		return new Promise((resolve, reject) => {
+			waiters.set(message.id, { resolve, reject });
+			if (post(message)) return;
+			waiters.delete(message.id);
+			die(ready ? "crashed" : "boot", "Cursor agent isolate channel closed.");
+			reject(death ?? new IsolateUnavailableError("crashed", "Cursor agent isolate channel closed."));
+		});
+	}
+
+	function settleWaiter(message: ChildToParent): void {
+		const waiter = waiters.get(message.id);
+		if (!waiter) return;
+		waiters.delete(message.id);
+		waiter.resolve(message);
+	}
+
+	function materialize(runId: string, canSteer: boolean): CursorIsolateRun {
+		const existing = runs.get(runId);
+		if (existing) return existing.proxy;
+		const slot: RunSlot = {
+			id: runId,
+			waiters: [],
+			proxy: {
+				id: runId,
+				wait: () => waitForRun(runId),
+				cancel: () => cancelRun(runId),
+			},
+		};
+		if (canSteer) slot.proxy = { ...slot.proxy, steer: (text) => steerRun(runId, text) };
+		runs.set(runId, slot);
+		const early = earlyResults.get(runId);
+		if (early) {
+			earlyResults.delete(runId);
+			settleRun(runId, early);
+		}
+		return slot.proxy;
+	}
+
+	function waitForRun(runId: string): Promise<RunResult> {
+		if (death) return Promise.reject(death);
+		const slot = runs.get(runId);
+		if (!slot) return Promise.reject(new Error("Cursor agent isolate run is gone."));
+		if (slot.settled) return Promise.resolve(slot.settled);
+		return new Promise((resolve, reject) => {
+			slot.waiters.push({ resolve, reject });
+		});
+	}
+
+	function settleRun(runId: string, result: RunResult): void {
+		const slot = runs.get(runId);
+		if (!slot) {
+			earlyResults.set(runId, result);
+			return;
+		}
+		if (slot.settled) return;
+		slot.settled = result;
+		const pending = slot.waiters;
+		slot.waiters = [];
+		for (const waiter of pending) waiter.resolve(result);
+	}
+
+	async function cancelRun(runId: string): Promise<void> {
+		if (death) return;
+		const id = randomUUID();
+		let timer: ReturnType<typeof setTimeout> | undefined;
+		const outcome = await new Promise<"ack" | "timeout" | "dead">((resolve) => {
+			waiters.set(id, {
+				resolve: () => resolve("ack"),
+				reject: () => resolve("dead"),
+			});
+			timer = setTimeout(() => {
+				if (!waiters.has(id)) return;
+				waiters.delete(id);
+				resolve("timeout");
+			}, clocks.pongDeadlineMs);
+			if (!post({ kind: "cancel", id, runId })) {
+				waiters.delete(id);
+				resolve("dead");
+			}
+		});
+		if (timer) clearTimeout(timer);
+		if (outcome === "timeout" && !death) die("wedged", "Cursor agent isolate did not acknowledge cancel.");
+	}
+
+	async function steerRun(runId: string, text: string): Promise<SteerOutcome> {
+		if (death) throw death;
+		const reply = await rpc({ kind: "steer", id: randomUUID(), runId, text });
+		if (reply.kind !== "steer-ack") throw new Error("Cursor agent isolate steer failed.");
+		if (reply.outcome === "queued") {
+			return reply.runId ? { outcome: "queued", run: materialize(reply.runId, true) } : { outcome: "queued" };
+		}
+		return reply.outcome;
+	}
+
+	function startSupervisor(): void {
+		supervisor = createIsolateSupervisor({
+			pingMs: clocks.pingMs,
+			pongDeadlineMs: clocks.pongDeadlineMs,
+			confirmDeadlineMs: clocks.confirmDeadlineMs,
+			setTimer(callback, ms) {
+				const handle = setTimeout(callback, ms);
+				return { clear() { clearTimeout(handle); } };
+			},
+			sendPing(seq) {
+				post({ kind: "ping", id: randomUUID(), seq });
+			},
+			onKill() {
+				die("wedged", "Cursor agent isolate stopped answering.");
+			},
+		});
+		supervisor.start();
+	}
+
+	function onMessage(raw: unknown): void {
+		if (death) return;
+		const message = parseChildMessage(raw);
+		if (!message) {
+			die("protocol", "Cursor agent isolate sent an unrecognized frame.");
+			return;
+		}
+		if (message.kind === "ready") {
+			if (!ready) {
+				ready = true;
+				clearTimeout(bootTimer);
+				startSupervisor();
+			}
+			settleWaiter(message);
+			return;
+		}
+		supervisor?.received();
+		switch (message.kind) {
+			case "pong":
+				return;
+			case "sent":
+			case "steer-ack":
+			case "usage":
+			case "cancel-ack":
+			case "disposed":
+				settleWaiter(message);
+				return;
+			case "fail": {
+				const waiter = waiters.get(message.id);
+				if (waiter) {
+					waiters.delete(message.id);
+					waiter.reject(new Error(message.message));
+					return;
+				}
+				if (!ready) die("boot", message.message);
+				return;
+			}
+			case "delta":
+				onDelta?.(message);
+				return;
+			case "run-settled":
+				settleRun(message.runId, message.result);
+				return;
+			case "tool-execute":
+				forwardTool(message);
+				return;
+			default: {
+				const unreachable: never = message;
+				void unreachable;
+			}
+		}
+	}
+
+	function forwardTool(message: Extract<ChildToParent, { kind: "tool-execute" }>): void {
+		const tool = activeTools[message.name];
+		if (!tool) {
+			post({ kind: "tool-result", id: message.id, callId: message.callId, error: `Unknown tool ${message.name}.` });
+			return;
+		}
+		const context = message.toolCallId ? { toolCallId: message.toolCallId } : {};
+		void tool.execute(message.args, context).then(
+			(result) => {
+				if (!death) post({ kind: "tool-result", id: message.id, callId: message.callId, result });
+			},
+			(error: unknown) => {
+				if (!death) post({ kind: "tool-result", id: message.id, callId: message.callId, error: errorText(error) });
+			},
+		);
+	}
+
+	const isolate: CursorIsolate = {
+		storeDir,
+		exited,
+		async send(message, options) {
+			if (death) throw death;
+			activeTools = options.customTools ?? {};
+			onDelta = (frame) => options.onDelta(frame.update);
+			const reply = await rpc({
+				kind: "send",
+				id: randomUUID(),
+				message,
+				model: options.model,
+				tools: toolSpecs(options.customTools),
+			});
+			if (reply.kind !== "sent") throw new Error("Cursor agent isolate send failed.");
+			return materialize(reply.runId, reply.canSteer);
+		},
+		async getUsage() {
+			if (death) return undefined;
+			try {
+				const reply = await rpc({ kind: "get-usage", id: randomUUID() });
+				return reply.kind === "usage" ? reply.usage : undefined;
+			} catch (error) {
+				if (death) return undefined;
+				throw error;
+			}
+		},
+		dispose() {
+			if (disposePromise) return disposePromise;
+			disposing = true;
+			supervisor?.stop();
+			disposePromise = (async () => {
+				if (!death && !exitStatus && child.connected) {
+					await new Promise<void>((resolve) => {
+						let finished = false;
+						const finish = () => {
+							if (finished) return;
+							finished = true;
+							clearTimeout(timer);
+							resolve();
+						};
+						const timer = setTimeout(() => {
+							killGroup();
+							finish();
+						}, clocks.gracefulMs);
+						disposeFinish = finish;
+						const id = randomUUID();
+						if (!post({ kind: "dispose", id })) {
+							killGroup();
+							finish();
+						}
+					});
+				}
+				if (!exitStatus) killGroup();
+				await exited;
+			})().catch(() => undefined);
+			return disposePromise;
+		},
+		kill(reason) {
+			die("wedged", reason.endsWith(".") ? reason : `${reason}.`);
+		},
+		onEvent(listener) {
+			listeners.push(listener);
+		},
+	};
+
+	function finishExit(status: ExitStatus): void {
+		if (exitStatus) return;
+		exitStatus = status;
+		if (!death) die(ready ? "crashed" : "boot", `Cursor agent isolate exited (${describeExit(status.code, status.signal)}).`);
+		disposeFinish?.();
+		const settled = exitStatus;
+		void rm(storeDir, { recursive: true, force: true }).finally(() => resolveExited(settled));
+	}
+
+	child.on("message", onMessage);
+	child.on("error", (error) => {
+		if (!death) die(ready ? "crashed" : "boot", error.message);
+		// A failed spawn emits error and no exit, and pid stays unset. A live
+		// child's error is followed by the exit event, which records the signal.
+		if (child.pid === undefined) finishExit({ code: null, signal: null });
+	});
+	child.on("disconnect", () => {
+		if (death || disposing || exitStatus) return;
+		die(ready ? "crashed" : "boot", "Cursor agent isolate disconnected.");
+	});
+	child.on("exit", (code, signal) => {
+		finishExit({ code, signal });
+	});
+
+	const createId = randomUUID();
+	const created = rpc({
+		kind: "create",
+		id: createId,
+		apiKey: init.apiKey,
+		model: init.model,
+		mcp: init.mcp,
+		cwd: init.cwd,
+		storeDir,
+	}).then((reply) => {
+		if (reply.kind !== "ready") throw new IsolateUnavailableError("boot", "Cursor agent isolate did not become ready.");
+		return isolate;
+	}).catch((error: unknown) => {
+		if (!death) die("boot", errorText(error));
+		return Promise.reject(death ?? error);
+	});
+	return created;
+}
+
+function toolSpecs(tools: Record<string, IsolateTool> | undefined): IsolateToolSpec[] {
+	if (!tools) return [];
+	const specs: IsolateToolSpec[] = [];
+	for (const [name, tool] of Object.entries(tools)) {
+		specs.push({
+			name,
+			description: tool.description,
+			...(tool.inputSchema ? { inputSchema: tool.inputSchema } : {}),
+		});
+	}
+	return specs;
+}
+
+function describeExit(code: number | null, signal: NodeJS.Signals | null): string {
+	if (signal) return `signal ${signal}`;
+	return `code ${code ?? "none"}`;
+}
+
+function errorText(error: unknown): string {
+	return error instanceof Error ? error.message : String(error);
+}
+
+function isErrno(error: unknown, code: string): boolean {
+	return typeof error === "object" && error !== null && "code" in error && error.code === code;
+}

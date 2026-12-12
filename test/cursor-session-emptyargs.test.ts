@@ -15,6 +15,10 @@ vi.mock("@cursor/sdk", () => ({
 }));
 
 import { resetCursorSession, setCursorToolSource, streamCursor } from "../src/cursor-provider.js";
+import { setCursorIsolateHost } from "../src/cursor-isolate.js";
+import { createInProcessIsolateHost } from "../src/cursor-isolate-inprocess.js";
+
+setCursorIsolateHost(createInProcessIsolateHost());
 
 // Regression tests for the empty-argument rejection and the step's announced tool count.
 // Probes A, C through L come from an adversarial review of the rejected-call accounting.

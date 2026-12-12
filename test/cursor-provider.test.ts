@@ -24,6 +24,10 @@ import { cursorModelFromListItem } from "../src/cursor-models.js";
 import { withMutedSdkOutput } from "../src/cursor-output.js";
 import { resetCursorSession, setCursorToolSource, streamCursor } from "../src/cursor-provider.js";
 import { appendEarlierCursorCalls } from "../src/cursor-session.js";
+import { setCursorIsolateHost } from "../src/cursor-isolate.js";
+import { createInProcessIsolateHost } from "../src/cursor-isolate-inprocess.js";
+
+setCursorIsolateHost(createInProcessIsolateHost());
 
 describe("streamCursor", () => {
 	beforeEach(async () => {

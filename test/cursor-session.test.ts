@@ -26,6 +26,10 @@ vi.mock("@cursor/sdk", () => ({
 import { cursorReplayBudgetChars } from "../src/cursor-prompt.js";
 import { RUN_SILENCE_MS, setCursorRunSilenceMs } from "../src/cursor-session.js";
 import { resetCursorSession, setCursorToolSource, streamCursor } from "../src/cursor-provider.js";
+import { setCursorIsolateHost } from "../src/cursor-isolate.js";
+import { createInProcessIsolateHost } from "../src/cursor-isolate-inprocess.js";
+
+setCursorIsolateHost(createInProcessIsolateHost());
 
 describe("streamCursor", () => {
 	beforeEach(async () => {

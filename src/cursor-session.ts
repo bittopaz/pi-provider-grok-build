@@ -1,17 +1,7 @@
 import { randomUUID } from "node:crypto";
-import { mkdtemp, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import {
-	Agent,
-	emptyFs,
-	JsonlLocalAgentStore,
 	type InteractionUpdate,
 	type ModelSelection,
-	type Run,
-	type RunResult,
-	type SDKAgent,
-	type SDKCustomTool,
 	type SDKCustomToolContent,
 	type SDKCustomToolResult,
 	type SDKJsonValue,
@@ -34,7 +24,7 @@ import { cursorModelSelection } from "./cursor-models.js";
 import { logCursorToolArgs } from "./cursor-tool-args-debug.js";
 import { traceCursorTurn } from "./cursor-turn-trace.js";
 import { cursorToolResultText } from "./cursor-tool-result.js";
-import { withMutedSdkOutput } from "./cursor-output.js";
+import { cursorIsolateHost, type CursorIsolate, type CursorIsolateRun, type IsolateTool } from "./cursor-isolate.js";
 import { buildCursorPrompt, cursorMessageMark, cursorPendingUserText, cursorPromptImages, cursorReplayBudgetChars } from "./cursor-prompt.js";
 
 export const ABORTED = "Cursor request was aborted.";
@@ -77,12 +67,12 @@ type Park = {
 };
 
 type Live = {
-	agent: SDKAgent;
+	agent: CursorIsolate;
 	storeDir: string;
 	key: string;
 	system: string;
 	seen: string[];
-	run?: Run;
+	run?: CursorIsolateRun;
 };
 
 export type CursorTurn = {
@@ -197,11 +187,11 @@ export async function resetCursorSession(): Promise<void> {
 	await dispose();
 }
 
-type SteerPlan = { kind: "keep" } | { kind: "switch"; run: Run } | { kind: "followup" };
+type SteerPlan = { kind: "keep" } | { kind: "switch"; run: CursorIsolateRun } | { kind: "followup" };
 
 const followUpSteer: SteerPlan = { kind: "followup" };
 
-async function planSteer(run: Run | undefined, text: string): Promise<SteerPlan> {
+async function planSteer(run: CursorIsolateRun | undefined, text: string): Promise<SteerPlan> {
 	if (!run?.steer) return followUpSteer;
 	try {
 		const outcome = await run.steer(text);
@@ -300,6 +290,7 @@ export async function runCursorTurn(turn: CursorTurn): Promise<void> {
 			usageModel = turn.model;
 			void traceCursorTurn("create-start");
 			live = await createLive(turn.apiKey, selection, specs.length > 0, key, system);
+			watchIsolate(live);
 			void traceCursorTurn("create-end");
 		}
 		const agent = live;
@@ -322,9 +313,9 @@ export async function runCursorTurn(turn: CursorTurn): Promise<void> {
 		const current = openSink(turn);
 		watch(signal);
 		void traceCursorTurn("send-start");
-		const sent = await withMutedSdkOutput(() => agent.agent.send(message, {
+		const sent = await agent.agent.send(message, {
 			model: selection,
-			onDelta: ({ update }) => {
+			onDelta: (update) => {
 				// Updates whose agent is no longer live come from a cancelled or
 				// replaced generation. The storm-replay path cancels the storming
 				// run before the next turn sends, and those late deltas must not
@@ -332,8 +323,8 @@ export async function runCursorTurn(turn: CursorTurn): Promise<void> {
 				if (live !== agent) return;
 				applyUpdate(update, turn);
 			},
-			...(specs.length > 0 ? { local: { customTools: customTools(specs, signal) } } : {}),
-		}));
+			...(specs.length > 0 ? { customTools: customTools(specs, signal) } : {}),
+		});
 		void traceCursorTurn("send-end");
 		agent.run = sent;
 		agent.seen = remember(turn.messages);
@@ -357,7 +348,7 @@ export async function runCursorTurn(turn: CursorTurn): Promise<void> {
 			await failAborted(turn);
 			return;
 		}
-		fail(turn, errorText(error, turn.scrub));
+		if (turn.partial.stopReason !== "error") fail(turn, errorText(error, turn.scrub));
 		await dispose();
 	}
 }
@@ -387,8 +378,8 @@ function rejectionForMissingRequired(spec: CursorToolSpec, args: Record<string, 
 	return `The ${spec.name} tool call is missing required parameter${missing.length > 1 ? "s" : ""}: ${missing.join(", ")}. Call it again with every required parameter inside the arguments object.`;
 }
 
-function customTools(specs: readonly CursorToolSpec[], signal: AbortSignal | undefined): Record<string, SDKCustomTool> {
-	const tools: Record<string, SDKCustomTool> = {};
+function customTools(specs: readonly CursorToolSpec[], signal: AbortSignal | undefined): Record<string, IsolateTool> {
+	const tools: Record<string, IsolateTool> = {};
 	for (const spec of specs) {
 		tools[spec.name] = {
 			description: spec.description,
@@ -593,7 +584,7 @@ function armSilence(): void {
 		silenceTimer = undefined;
 		const current = sink;
 		if (!current || current.closed) return;
-		finishError(current, `Cursor run timed out: no updates for ${Math.round(runSilenceMs / 1000)}s. The run was cancelled and the agent disposed.`);
+		finishError(current, `Cursor run timed out: no updates for ${Math.round(runSilenceMs / 1000)}s. The run was killed and the agent disposed.`);
 		void dispose();
 	}, runSilenceMs);
 }
@@ -968,11 +959,11 @@ function applyUpdate(update: InteractionUpdate, turn: CursorTurn): void {
 	}
 }
 
-function startDrive(run: Run, token: number, turn: CursorTurn): void {
+function startDrive(run: CursorIsolateRun, token: number, turn: CursorTurn): void {
 	void (async () => {
 		try {
 			void traceCursorTurn("wait-start");
-			const result = await withMutedSdkOutput(() => run.wait());
+			const result = await run.wait();
 			void traceCursorTurn("wait-end", { status: result.status });
 			if (token !== driveToken) return;
 			const current = sink;
@@ -991,7 +982,7 @@ function startDrive(run: Run, token: number, turn: CursorTurn): void {
 				return;
 			}
 			const catalogOnMessage = settleCalls(current.partial.usage, usageModel);
-			const billed = await withMutedSdkOutput(() => live?.agent.getUsage() ?? Promise.resolve(undefined)).catch(() => undefined);
+			const billed = await (live?.agent.getUsage() ?? Promise.resolve(undefined)).catch(() => undefined);
 			if (token !== driveToken || current.closed) {
 				if (!current.closed) catalogDollarsEmitted -= catalogOnMessage;
 				return;
@@ -1033,24 +1024,24 @@ async function createLive(
 	key: string,
 	system: string,
 ): Promise<Live> {
-	const storeDir = await mkdtemp(join(tmpdir(), "pi-cursor-"));
-	try {
-		const agent = await withMutedSdkOutput(() => Agent.create({
-			apiKey,
-			model: selection,
-			tools: mcp ? ["mcp"] : [],
-			local: {
-				cwd: process.cwd(),
-				fs: emptyFs(),
-				store: new JsonlLocalAgentStore(storeDir),
-				settingSources: [],
-			},
-		}));
-		return { agent, storeDir, key, system, seen: [] };
-	} catch (error) {
-		await rm(storeDir, { recursive: true, force: true }).catch(() => undefined);
-		throw error;
-	}
+	const agent = await cursorIsolateHost().acquire({
+		apiKey,
+		model: selection,
+		mcp,
+		cwd: process.cwd(),
+	});
+	return { agent, storeDir: agent.storeDir, key, system, seen: [] };
+}
+
+function watchIsolate(created: Live): void {
+	created.agent.onEvent((event) => {
+		if (live?.agent !== created.agent) return;
+		const message = `${event.detail} The session can retry on a fresh agent.`;
+		const current = sink;
+		if (current && !current.closed) finishError(current, message);
+		rejectParks(message);
+		void dispose();
+	});
 }
 
 async function dispose(): Promise<void> {
@@ -1081,8 +1072,7 @@ async function dispose(): Promise<void> {
 	if (!current) return;
 	disposing = (async () => {
 		await current.run?.cancel().catch(() => undefined);
-		await current.agent[Symbol.asyncDispose]().catch(() => undefined);
-		await rm(current.storeDir, { recursive: true, force: true }).catch(() => undefined);
+		await current.agent.dispose();
 	})().finally(() => {
 		disposing = undefined;
 	});

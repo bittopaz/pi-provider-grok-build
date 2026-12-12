@@ -1,18 +1,11 @@
-import { mkdtemp, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import {
-	Agent,
-	emptyFs,
-	JsonlLocalAgentStore,
 	type InteractionUpdate,
 	type ModelSelection,
-	type SDKAgent,
 	type SDKUserMessage,
 } from "@cursor/sdk";
+import { cursorIsolateHost, type CursorIsolate } from "./cursor-isolate.js";
 import { cursorModelSelection } from "./cursor-models.js";
 import { buildCursorPrompt, cursorPromptImages, cursorReplayBudgetChars } from "./cursor-prompt.js";
-import { withMutedSdkOutput } from "./cursor-output.js";
 import {
 	ABORTED,
 	applyCatalogCost,
@@ -37,24 +30,16 @@ export async function runCursorSideStream(turn: CursorTurn): Promise<void> {
 			return;
 		}
 		const selection = cursorModelSelection(turn.model, turn.options?.reasoning);
-		const storeDir = await mkdtemp(join(tmpdir(), "pi-cursor-side-"));
-		let agent: SDKAgent | undefined;
+		const agent = await cursorIsolateHost().acquire({
+			apiKey: turn.apiKey,
+			model: selection,
+			mcp: false,
+			cwd: process.cwd(),
+		});
 		try {
-			agent = await withMutedSdkOutput(() => Agent.create({
-				apiKey: turn.apiKey,
-				model: selection,
-				tools: [],
-				local: {
-					cwd: process.cwd(),
-					fs: emptyFs(),
-					store: new JsonlLocalAgentStore(storeDir),
-						settingSources: [],
-				},
-			}));
 			await driveSideStream(agent, turn, selection, signal);
 		} finally {
-			await agent?.[Symbol.asyncDispose]().catch(() => undefined);
-			await rm(storeDir, { recursive: true, force: true }).catch(() => undefined);
+			await agent.dispose();
 		}
 	} catch (error) {
 		fail(turn, turn.scrub(error instanceof Error ? error.message : String(error)));
@@ -62,7 +47,7 @@ export async function runCursorSideStream(turn: CursorTurn): Promise<void> {
 }
 
 async function driveSideStream(
-	agent: SDKAgent,
+	agent: CursorIsolate,
 	turn: CursorTurn,
 	selection: ModelSelection,
 	signal: AbortSignal | undefined,
@@ -79,9 +64,9 @@ async function driveSideStream(
 	turn.stream.push({ type: "start", partial: turn.partial });
 	const blocks = new OpenBlocks(turn.stream, turn.partial);
 	let sawText = false;
-	const sent = await withMutedSdkOutput(() => agent.send(message, {
+	const sent = await agent.send(message, {
 		model: selection,
-		onDelta: ({ update }: { update: InteractionUpdate }) => {
+		onDelta: (update: InteractionUpdate) => {
 			void turn.options?.onProviderStreamEvent?.(update, turn.model);
 			if (update.type === "model-call-completed") {
 				calls.push(update.usage);
@@ -100,7 +85,7 @@ async function driveSideStream(
 			}
 			if (update.type === "thinking-completed") blocks.endThinking();
 		},
-	}));
+	});
 	const onAbort = () => {
 		void sent.cancel().catch(() => undefined);
 	};
@@ -112,7 +97,7 @@ async function driveSideStream(
 			return;
 		}
 		await turn.options?.onResponse?.({ status: 200, headers: {} }, turn.model);
-		const result = await withMutedSdkOutput(() => sent.wait());
+		const result = await sent.wait();
 		if (signal?.aborted || result.status === "cancelled") {
 			finishAborted(turn, blocks);
 			return;
