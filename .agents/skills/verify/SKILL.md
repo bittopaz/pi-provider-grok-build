@@ -74,6 +74,7 @@ Proof is written under `/tmp/pi-cursor-verify/$VERIFY_RUN_ID/evidence/`:
 
 - `doctor.txt` and `models.txt` for the catalog check.
 - `<feature>/events.jsonl` for the Pi JSONL stream (the action and the resulting messages).
+- `continue/turn-trace.jsonl` for the second-message reuse proof. The continue drive requires exactly one `create-start` across both turns.
 - `<feature>/stderr.txt` for Pi's stderr.
 - `<feature>/meta.txt` for the exit code and the assertion summary, including cost when Pi reports it.
 - `fast/store/<id>/runs.ndjson` for the SDK model selection copied while the fast drive is still running.
@@ -112,4 +113,4 @@ export VERIFY_RUN_ID="verify-$(date +%Y%m%dT%H%M%S)"
 test -s "/tmp/pi-cursor-verify/${VERIFY_RUN_ID}/evidence/reply/events.jsonl"
 ```
 
-Subcommands: `prepare`, `doctor`, `models`, `reply`, `thinking`, `fast`, `tool`, `toolext`, `continue`, `usage`, `cleanup`.
+Subcommands: `prepare`, `doctor`, `models`, `reply`, `thinking`, `fast`, `tool`, `toolext`, `emptyargs`, `partialargs`, `continue`, `usage`, `cleanup`.

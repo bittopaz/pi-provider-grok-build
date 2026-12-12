@@ -730,7 +730,11 @@ continue_run() {
   doctor >/dev/null
   local out="$EVIDENCE_DIR/continue/events.jsonl"
   local err="$EVIDENCE_DIR/continue/stderr.txt"
+  local trace="$EVIDENCE_DIR/continue/turn-trace.jsonl"
   local status=0
+  rm -f "$trace"
+  PI_CURSOR_TURN_TRACE=1 \
+  PI_CURSOR_TURN_TRACE_FILE="$trace" \
   run_pi "$out" "$err" \
     pi "${PI_COMMON[@]}" --no-tools --model cursor/grok-4.6 --thinking off -p -- \
     "The code word is amber." \
@@ -740,7 +744,7 @@ continue_run() {
     cat "$err" >&2
     exit "$status"
   fi
-  python3 - "$out" <<'PY' | tee -a "$EVIDENCE_DIR/continue/meta.txt"
+  python3 - "$out" "$trace" <<'PY' | tee -a "$EVIDENCE_DIR/continue/meta.txt"
 import json, sys
 rows = [json.loads(line) for line in open(sys.argv[1]) if line.strip()]
 def user_text(message):
@@ -772,20 +776,32 @@ for block in assistants[-1].get("content") or []:
         text += block.get("text", "")
 if "amber" not in text.lower():
     raise SystemExit(f"second reply missing amber: {text!r}")
+# Reuse proof: the provider's turn trace. A replay creates a fresh Cursor
+# agent (a second create-start); a continuation only sends. Cursor's
+# server-side prompt cache decides cacheRead and it misses intermittently,
+# so the usage shape is informational, not asserted.
+try:
+    trace = [json.loads(line) for line in open(sys.argv[2]) if line.strip()]
+except OSError:
+    raise SystemExit("turn trace missing; the drive cannot prove agent reuse")
+opens = [e for e in trace if e.get("event") == "open"]
+creates = [e for e in trace if e.get("event") == "create-start"]
+if len(opens) != 2:
+    raise SystemExit(f"expected two turns in the turn trace, found {len(opens)}")
+if len(creates) != 1:
+    raise SystemExit(
+        f"agent reuse failed: {len(creates)} create-start events in the turn trace; "
+        "the second turn replayed on a fresh agent"
+    )
 usage = [m.get("usage") or {} for m in assistants]
 first_in = usage[0].get("input") or 0
 second = usage[-1]
 second_in = second.get("input") or 0
 second_cache = second.get("cacheRead") or 0
-if not (second_in < first_in and second_cache > 0):
-    raise SystemExit(
-        f"second turn usage does not show agent reuse: "
-        f"first input={first_in}, second input={second_in}, cacheRead={second_cache}"
-    )
 hit = second_cache / (second_cache + second_in) * 100 if second_cache + second_in else 0
 print(
-    f"users=2 second-text-has=amber reuse=input:{second_in}<{first_in} "
-    f"cacheRead={second_cache} hit={hit:.1f}%"
+    f"users=2 second-text-has=amber reused-agent=create-start:1 "
+    f"input:{second_in} cacheRead={second_cache} hit={hit:.1f}% (informational)"
 )
 PY
   assert_reply "$out" "grok-4.6" "amber" | tee -a "$EVIDENCE_DIR/continue/meta.txt"

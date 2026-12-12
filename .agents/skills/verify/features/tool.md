@@ -1,6 +1,6 @@
 # Call a Pi tool through Cursor
 
-Call a Pi tool through Cursor lets the model call an active Pi tool mid-turn and use the result in the same reply. The provider forwards every active Pi tool, so the proof needs one built-in tool and one tool no built-in list could contain.
+Call a Pi tool through Cursor lets the model call an active Pi tool mid-turn. The call closes its own assistant message, and the model uses the tool's result in the turn's next reply. The provider forwards every active Pi tool, so the proof needs one built-in tool and one tool no built-in list could contain.
 
 ## Sub-features
 

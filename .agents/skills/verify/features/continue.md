@@ -21,10 +21,12 @@ Preconditions:
 - **Send both prompts.** Run `.agents/skills/verify/verify.sh continue`. The command exits 0.
 - **See both user messages.** `evidence/continue/events.jsonl` records `The code word is amber.` and then `Reply with the code word only.` as user messages, in that order.
 - **See the second reply.** There are at least two assistant replies. The last assistant text contains `amber` and is at most 200 characters. The last assistant `message_end` has provider `cursor`, model `grok-4.6`, `stopReason` `stop`, and the last `agent_settled` has `aborted` false.
-- **See reuse, not replay.** The second turn's published `input` is smaller than the first turn's and `cacheRead` is nonzero. Published `input` already subtracts cache tokens that fit inside the input count, so this pair is the harness signal for one live agent, not a proof that every full replay would show a large `input`. The drive also prints the second turn's prompt-cache hit rate (`cacheRead / (cacheRead + input)`) as `hit=<pct>` in `meta.txt`. The rate is informational, not asserted.
+- **See reuse, not replay.** The drive turns on the provider's turn trace and requires exactly one `create-start` across both turns in `evidence/continue/turn-trace.jsonl`: the second turn opens with `send-start` on the live agent and never creates a fresh one. The second turn's published `input`, `cacheRead`, and hit rate in `meta.txt` are informational: Cursor's server-side prompt cache decides them, it misses intermittently, and the provider cannot control it.
 
 ## Gotchas
 
-- A new process has no live Cursor agent, so it replays the transcript. `--no-session` only keeps Pi from writing a session file. The second message has to be in the same process.
+- A new process has no live Cursor agent, so it replays the transcript, trimmed to the context window with the latest user text always kept. `--no-session` only keeps Pi from writing a session file. The second message has to be in the same process.
 - This drive bills two completions. Do not run it after a drive whose reported cost already exceeded $5.
 - The first reply does not need to contain `amber`. The second reply does.
+- Rare, and outside this feature's claim: when Cursor ends a turn with no streamed reply and starts rewriting it, the provider fails that turn with an error and the session retries on a fresh agent. Such a rewrite failure exits this drive non-zero, and its fresh-agent replay also fails the one-`create-start` check.
+- A `cacheRead` of zero on the second turn is a Cursor-side cache miss, not a failed feature. The turn trace decides this drive, not the usage shape.

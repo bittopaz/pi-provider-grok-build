@@ -20,7 +20,7 @@ Preconditions:
 
 - **Ask for the flat call.** Run `.agents/skills/verify/verify.sh emptyargs`. The command exits 0. The prompt tells the model to retry nested if the flat call is rejected, so the reply reports the match either way.
 - **See a clean transcript.** The last assistant `message_end` has `provider` `cursor`, model `grok-4.6`, and `stopReason` `stop`, the text contains `// comment`, no `tool_execution_end` in the stream has `isError` true, and `agent_settled` has `aborted` false.
-- **See the rejection.** `meta.txt` records how many `rejected: true` lines the args debug log holds. Zero means the model nested the arguments correctly and the rejection path was not exercised that run; the deterministic coverage is the unit tests in `test/cursor-session.test.ts`.
+- **See the rejection.** `meta.txt` records how many `rejected: true` lines the args debug log holds. Zero means the model nested the arguments correctly and the rejection path was not exercised that run; the deterministic coverage is the unit tests in `test/cursor-session-emptyargs.test.ts`, `test/cursor-emptyargs-count.test.ts`, `test/cursor-session-emptyargs-matrix.test.ts`, and `test/cursor-missing-required.test.ts`.
 
 ## Gotchas
 
