@@ -31,11 +31,15 @@ jobs:
           git clone --quiet --depth 1 --branch "$GITHUB_REF_NAME" \
             "https://github.com/${{ github.repository }}" "$tmp/pkg"
           cd "$tmp/pkg"
-          # Pi suppresses peer auto-install on package installs; mirror that here.
-          npm install --omit=dev --omit=peer --no-audit --no-fund
+          # Pi installs with these exact flags, then loads the built extension.
+          npm install --omit=dev --legacy-peer-deps --no-audit --no-fund
           test -f dist/index.js
+          # Pi supplies its own pi-ai and pi-coding-agent when it loads an
+          # extension; a runner does not, so install them before the import.
+          npm install --no-save --legacy-peer-deps --no-audit --no-fund \
+            @earendil-works/pi-ai@1.8.0 @earendil-works/pi-coding-agent@1.8.0
           node --input-type=module -e \
-            "const s = await import('@cursor/sdk'); if (typeof s.Cursor !== 'function') process.exit(1)"
+            "const ext = await import('./dist/index.js'); if (typeof ext.default !== 'function') process.exit(1)"
       - name: Create the GitHub Release from the CHANGELOG entry
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

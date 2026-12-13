@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- Fixed a source install failing on a machine whose npm uses a registry mirror. The package's own `.npmrc` pinned `registry.npmjs.org`, which outranked the machine's configured registry, so Pi's install could not fetch the dependencies through the mirror. The pin is gone and installs use the machine's own registry.
+- Fixed the extension failing to load from a fresh source install with `Cannot find module 'zod'`. The SDK needs `zod` at runtime, Pi installs without peer auto-install, and the build's dependency prune dropped it. `zod` is a direct dependency again.
+
+
 ## [0.1.0] - 2026-12-13
 
 ### Breaking Changes
