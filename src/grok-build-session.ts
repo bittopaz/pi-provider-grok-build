@@ -647,9 +647,24 @@ function scheduleFlush(): void {
 	}, FLUSH_QUIET_MS);
 }
 
-const SENTENCE_END = /[.!?:;…。！？：；)\]}）】》"'`”’»]/u;
-const SENTENCE_BOUNDARY = new RegExp(SENTENCE_END.source + "[ \\t\\r]*", "gu");
+const SENTENCE_TERMINAL = /[.!?:;…。！？：；)\]}）】》]/u;
+const SENTENCE_CLOSING_QUOTE = /["'`”’»]/u;
+const SENTENCE_BOUNDARY = new RegExp(
+	`${SENTENCE_TERMINAL.source}${SENTENCE_CLOSING_QUOTE.source}*[ \\t\\r]*`,
+	"gu",
+);
 const HOLD_TAIL_MAX_CHARS = 2000;
+
+// A quote ends a sentence only by closing one: it follows terminal
+// punctuation, possibly through further quotes. A bare trailing quote is
+// mid-word — the model streams "it" and continues "s a closure" on the next
+// delta — so a tail that ends on one is torn and held for the next provider
+// call.
+function endsSentenceFinal(trimmed: string): boolean {
+	let end = trimmed.length;
+	while (end > 0 && SENTENCE_CLOSING_QUOTE.test(trimmed.charAt(end - 1))) end--;
+	return end > 0 && SENTENCE_TERMINAL.test(trimmed.charAt(end - 1));
+}
 
 // Returns the trailing fragment of a text that does not end a sentence, or
 // undefined when the text ends sentence-final, ends at a paragraph break, has
@@ -660,7 +675,7 @@ function tornTail(text: string): string | undefined {
 	if (text.endsWith("\n")) return undefined;
 	const trimmed = text.replace(/[ \t\r]+$/u, "");
 	if (!trimmed) return undefined;
-	if (SENTENCE_END.test(trimmed.charAt(trimmed.length - 1))) return undefined;
+	if (endsSentenceFinal(trimmed)) return undefined;
 	let end = 0;
 	for (const match of trimmed.matchAll(SENTENCE_BOUNDARY)) end = match.index + match[0].length;
 	if (end === 0) return undefined;

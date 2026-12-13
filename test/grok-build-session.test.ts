@@ -918,6 +918,97 @@ describe("streamGrokBuild", () => {
 		expect(continued.content).toEqual([{ type: "thinking", thinking: "Let me read the first page of the report." }]);
 	});
 
+	it("holds a torn thinking tail that ends on a mid-word apostrophe", async () => {
+		setGrokBuildToolSource(() => [{ name: "echo", description: "Echo a label" }]);
+		const send = vi.fn(async (_text: string, options: {
+			onDelta?: (event: { update: { type: string; text?: string; callCount?: number; stepId?: number } }) => void;
+			local?: { customTools?: { echo?: { execute: (args: { label: string }, context: { toolCallId: string }) => Promise<unknown> } } };
+		}) => {
+			const execute = options.local?.customTools?.echo?.execute;
+			if (!execute) throw new Error("expected an echo custom tool");
+			options.onDelta?.({ update: { type: "step-started", stepId: 1 } });
+			options.onDelta?.({ update: { type: "tool-requests-listed", callCount: 1 } });
+			const pending = execute({ label: "run" }, { toolCallId: "call-1" });
+			options.onDelta?.({ update: { type: "thinking-delta", text: "Wait — is killDirect inside bindChild? killGroup is defined inside bindChild (it'" } });
+			return {
+				wait: () => pending.then(() => {
+					options.onDelta?.({ update: { type: "thinking-delta", text: "s a closure over child and killed). So it goes module-level." } });
+					return { status: "finished" as const, result: "" };
+				}),
+				cancel: async () => undefined,
+			};
+		});
+		finishedAgent(send);
+
+		const called = await streamGrokBuild(model, transcript([
+			{ role: "user", content: "place the helper", timestamp: 1 },
+		]), { apiKey: "test-key" }).result();
+
+		expect(called.stopReason).toBe("toolUse");
+		expect(called.content).toEqual([
+			{ type: "thinking", thinking: "Wait — is killDirect inside bindChild? " },
+			{ type: "toolCall", id: "call-1", name: "echo", arguments: { label: "run" } },
+		]);
+
+		const continued = await streamGrokBuild(model, transcript([
+			{ role: "user", content: "place the helper", timestamp: 1 },
+			{
+				role: "assistant",
+				content: called.content,
+				api: "grok-build-sdk",
+				provider: "grok-build",
+				model: model.id,
+				usage: called.usage,
+				stopReason: "toolUse",
+				timestamp: 2,
+			},
+			{
+				role: "toolResult",
+				toolCallId: "call-1",
+				toolName: "echo",
+				content: [{ type: "text", text: "log" }],
+				isError: false,
+				timestamp: 3,
+			},
+		]), { apiKey: "test-key" }).result();
+
+		expect(continued.stopReason).toBe("stop");
+		expect(continued.content).toEqual([{
+			type: "thinking",
+			thinking: "killGroup is defined inside bindChild (it's a closure over child and killed). So it goes module-level.",
+		}]);
+	});
+
+	it("leaves a text tail that closes a quoted sentence on the tool message", async () => {
+		setGrokBuildToolSource(() => [{ name: "echo", description: "Echo a label" }]);
+		const send = vi.fn(async (_text: string, options: {
+			onDelta?: (event: { update: { type: string; text?: string; callCount?: number; stepId?: number } }) => void;
+			local?: { customTools?: { echo?: { execute: (args: { label: string }, context: { toolCallId: string }) => Promise<unknown> } } };
+		}) => {
+			const execute = options.local?.customTools?.echo?.execute;
+			if (!execute) throw new Error("expected an echo custom tool");
+			options.onDelta?.({ update: { type: "step-started", stepId: 1 } });
+			options.onDelta?.({ update: { type: "tool-requests-listed", callCount: 1 } });
+			const pending = execute({ label: "run" }, { toolCallId: "call-1" });
+			options.onDelta?.({ update: { type: "text-delta", text: 'He said "Go."' } });
+			return {
+				wait: () => pending.then(() => ({ status: "finished" as const, result: "" })),
+				cancel: async () => undefined,
+			};
+		});
+		finishedAgent(send);
+
+		const called = await streamGrokBuild(model, transcript([
+			{ role: "user", content: "collect the causes", timestamp: 1 },
+		]), { apiKey: "test-key" }).result();
+
+		expect(called.stopReason).toBe("toolUse");
+		expect(called.content).toEqual([
+			{ type: "text", text: 'He said "Go."' },
+			{ type: "toolCall", id: "call-1", name: "echo", arguments: { label: "run" } },
+		]);
+	});
+
 	it("leaves a sentence-final text tail on the tool message", async () => {
 		setGrokBuildToolSource(() => [{ name: "echo", description: "Echo a label" }]);
 		const send = vi.fn(async (_text: string, options: {

@@ -4,6 +4,7 @@
 
 ### Fixed
 
+- Fixed a thinking or text sentence that was torn by a tool call staying torn when it ended on a quote character. A trailing quote, apostrophe, or backtick reads as mid-word — as when the model streams `it` and continues `s a closure` after the tool result — so that fragment is held off the tool message now and the continuation reads as one sentence.
 - Fixed a wedged Grok Build agent staying alive on Windows. The kill used a POSIX process group, which Windows does not have, so it reported the process gone and left it running. The child is now killed directly on Windows, so a wedged turn clears and the session can retry.
 
 ## [0.1.1] - 2026-12-13
