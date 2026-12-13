@@ -21,7 +21,7 @@ The command runs `footer.test.ts` through this repo's Vitest. A pass means each 
 
 ## What a failure means
 
-Sync commit: `451bdc6c48985ca3239916e0d0be26aaf2bc2f40`. The check was last edited in `4247eea`. No later commit changes the footer arithmetic.
+Sync commit: `451bdc6c48985ca3239916e0d0be26aaf2bc2f40`. The check was last edited in `4247eea`. Later changes moved the reconciled bill to the server's raw cost cents and made an agent replacement carry the catalog it strands; these shapes stay on one agent with no bill, so this bound is unchanged.
 
 The failure names the shape and the call. The expected dollars are the rate product above, not a call to `splitModelCall`.
 

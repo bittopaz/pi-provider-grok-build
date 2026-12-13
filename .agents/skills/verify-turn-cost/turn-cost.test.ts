@@ -75,7 +75,7 @@ function installBills(bills: readonly ("unavailable" | number)[], onSend: (sent:
 			if (bill === "unavailable") throw new Error("billing unavailable");
 			return {
 				usage: { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, totalTokens: 0 },
-				cost: { rawCostCents: 0, chargedCents: bill },
+				cost: { rawCostCents: bill, chargedCents: 0 },
 				runs: [],
 			};
 		},
@@ -206,7 +206,7 @@ describe("streamGrokBuild turn cost", () => {
 		expect(session, "session footer").toBeCloseTo(1.5, 8);
 	});
 
-	it("keeps a lower bill from lowering the charged cents already applied", async () => {
+	it("keeps a lower bill from lowering the raw cents already applied", async () => {
 		const bills = [150, 100, 180];
 		installBills(bills, (_sent, onDelta) => finishedRun(onDelta, callUsage(10, 0)));
 		const totals: number[] = [];
@@ -238,7 +238,7 @@ describe("streamGrokBuild turn cost", () => {
 		expect(totals.reduce((sum, value) => sum + value, 0), "session footer").toBeCloseTo(1.8, 8);
 	});
 
-	it("replaces the catalog estimate when the provider charge is zero", async () => {
+	it("replaces the catalog estimate when the provider cost is zero", async () => {
 		installBills([0, 0], (_sent, onDelta) => finishedRun(onDelta, callUsage(1_000_000, 0)));
 		const totals: number[] = [];
 		const turns: Array<{ role: "user"; content: string; timestamp: number } | {
@@ -267,5 +267,30 @@ describe("streamGrokBuild turn cost", () => {
 			});
 		}
 		expect(totals.reduce((sum, value) => sum + value, 0), "session footer").toBeCloseTo(0, 8);
+	});
+
+	it("cancels the catalog an agent replacement strands when the next raw cost is zero", async () => {
+		const grokB = { ...grok, id: "grok-4.6" };
+		installBills(["unavailable", 0], (sent, onDelta) => finishedRun(onDelta, sent === 1 ? callUsage(1_000_000, 0) : callUsage(10, 0)));
+		const first = await streamGrokBuild(grok, transcript([
+			{ role: "user", content: "ping", timestamp: 1 },
+		]), { apiKey: "test-key" }).result();
+		expect(first.usage.cost.total, "first agent's catalog estimate").toBeCloseTo(3, 8);
+		const second = await streamGrokBuild(grokB, transcript([
+			{ role: "user", content: "ping", timestamp: 1 },
+			{
+				role: "assistant",
+				content: first.content,
+				api: "grok-build-sdk",
+				provider: "grok-build",
+				model: grok.id,
+				usage: first.usage,
+				stopReason: "stop",
+				timestamp: 2,
+			},
+			{ role: "user", content: "two", timestamp: 3 },
+		]), { apiKey: "test-key" }).result();
+		expect(second.usage.cost.totalFromProvider).toBe(true);
+		expect(first.usage.cost.total + second.usage.cost.total, "session footer").toBeCloseTo(0, 8);
 	});
 });

@@ -222,7 +222,7 @@ describe("streamGrokBuild", () => {
 			}),
 			getUsage: async () => ({
 				usage: { inputTokens: 908596, outputTokens: 16228, cacheReadTokens: 837248, cacheWriteTokens: 0, totalTokens: 924824 },
-				cost: { rawCostCents: 0, chargedCents: 50 },
+				cost: { rawCostCents: 50, chargedCents: 0 },
 				runs: [],
 			}),
 			[Symbol.asyncDispose]: async () => undefined,
@@ -534,7 +534,7 @@ describe("streamGrokBuild", () => {
 				if (bill === "unavailable") throw new Error("billing unavailable");
 				return {
 					usage: { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, totalTokens: 0 },
-					cost: { rawCostCents: 0, chargedCents: bill },
+					cost: { rawCostCents: bill, chargedCents: 0 },
 					runs: [],
 				};
 			},
@@ -690,7 +690,7 @@ describe("streamGrokBuild", () => {
 		expect(message.usage.output).toBe(2);
 	});
 
-	it("keeps a lower bill from lowering the charged cents already applied", async () => {
+	it("keeps a lower bill from lowering the raw cents already applied", async () => {
 		const bills = [150, 100, 180];
 		let sent = 0;
 		let billed = 0;
@@ -709,11 +709,11 @@ describe("streamGrokBuild", () => {
 				};
 			}),
 			getUsage: async () => {
-				const chargedCents = bills[billed] ?? 180;
+				const rawCents = bills[billed] ?? 180;
 				billed += 1;
 				return {
 					usage: { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, totalTokens: 0 },
-					cost: { rawCostCents: 0, chargedCents },
+					cost: { rawCostCents: rawCents, chargedCents: 0 },
 					runs: [],
 				};
 			},
@@ -750,7 +750,7 @@ describe("streamGrokBuild", () => {
 		expect(session, "session footer").toBeCloseTo(1.8, 8);
 	});
 
-	it("replaces the catalog estimate when the provider charge is zero", async () => {
+	it("replaces the catalog estimate when the provider cost is zero", async () => {
 		let sent = 0;
 		sdk.create.mockResolvedValue({
 			send: vi.fn(async (_text: string, options: {
@@ -825,7 +825,7 @@ describe("streamGrokBuild", () => {
 				if (billed === 1) throw new Error("billing unavailable");
 				return {
 					usage: { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, totalTokens: 0 },
-					cost: { rawCostCents: 0, chargedCents: 20 },
+					cost: { rawCostCents: 20, chargedCents: 0 },
 					runs: [],
 				};
 			},
@@ -853,6 +853,60 @@ describe("streamGrokBuild", () => {
 		]), { apiKey: "test-key" }).result();
 		expect(second.usage.cost.total, "next agent's bill").toBeCloseTo(0.2, 8);
 		expect(first.usage.cost.total + second.usage.cost.total, "session footer").toBeCloseTo(3.2, 8);
+	});
+
+	it("cancels an agent replacement's stranded catalog when the next raw cost is zero", async () => {
+		const grokB = { ...grok47, id: "grok-4.6" };
+		let sent = 0;
+		let billed = 0;
+		sdk.create.mockResolvedValue({
+			send: vi.fn(async (_text: string, options: {
+				onDelta: (args: { update: { type: "text-delta"; text: string } | { type: "model-call-completed"; modelCallId: string; usage: CallUsage } }) => void;
+			}) => {
+				sent += 1;
+				options.onDelta({
+					update: {
+						type: "model-call-completed",
+						modelCallId: `call-${String(sent)}`,
+						usage: sent === 1 ? callUsage(1_000_000, 0) : callUsage(10, 0),
+					},
+				});
+				options.onDelta({ update: { type: "text-delta", text: "done" } });
+				return { wait: async () => ({ status: "finished" as const, result: "done" }), cancel: async () => undefined };
+			}),
+			getUsage: async () => {
+				billed += 1;
+				if (billed === 1) throw new Error("billing unavailable");
+				return {
+					usage: { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, totalTokens: 0 },
+					cost: { rawCostCents: 0, chargedCents: 0 },
+					runs: [],
+				};
+			},
+			[Symbol.asyncDispose]: async () => undefined,
+		});
+
+		const first = await streamGrokBuild(grok47, transcript([
+			{ role: "user", content: "ping", timestamp: 1 },
+		]), { apiKey: "test-key" }).result();
+		expect(first.usage.cost.total, "first agent's catalog estimate").toBeCloseTo(3, 8);
+
+		const second = await streamGrokBuild(grokB, transcript([
+			{ role: "user", content: "ping", timestamp: 1 },
+			{
+				role: "assistant",
+				content: first.content,
+				api: "grok-build-sdk",
+				provider: "grok-build",
+				model: grok47.id,
+				usage: first.usage,
+				stopReason: "stop",
+				timestamp: 2,
+			},
+			{ role: "user", content: "two", timestamp: 3 },
+		]), { apiKey: "test-key" }).result();
+		expect(second.usage.cost.totalFromProvider).toBe(true);
+		expect(first.usage.cost.total + second.usage.cost.total, "session footer").toBeCloseTo(0, 8);
 	});
 
 	it("keeps an aborted step's catalog estimate when the next bill arrives", async () => {
@@ -885,7 +939,7 @@ describe("streamGrokBuild", () => {
 				}
 				return {
 					usage: { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, totalTokens: 0 },
-					cost: { rawCostCents: 0, chargedCents: 25 },
+					cost: { rawCostCents: 25, chargedCents: 0 },
 					runs: [],
 				};
 			},
@@ -903,7 +957,7 @@ describe("streamGrokBuild", () => {
 		expect(first.usage.cost.total, "aborted step keeps its catalog estimate").toBeCloseTo(3, 8);
 		releaseFirstBill({
 			usage: { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, totalTokens: 0 },
-			cost: { rawCostCents: 0, chargedCents: 20 },
+			cost: { rawCostCents: 20, chargedCents: 0 },
 			runs: [],
 		});
 		await new Promise((resolve) => setTimeout(resolve, 20));

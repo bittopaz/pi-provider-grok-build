@@ -112,7 +112,10 @@ let disposing: Promise<void> | undefined;
 let modelCalls: ModelCallTokens[] = [];
 let usageModel: Model<Api> | undefined;
 let catalogDollarsEmitted = 0;
-let chargedCentsApplied = 0;
+// Catalog dollars an agent replacement stranded. The footer still shows them,
+// so a later raw cost of zero cancels them; a positive reading does not.
+let catalogDollarsUnbilled = 0;
+let rawCentsApplied = 0;
 
 export type ModelCallTokens = {
 	inputTokens: number;
@@ -183,6 +186,7 @@ export function grokBuildStreamIsSide(options: SimpleStreamOptions | undefined):
 export async function resetGrokBuildSession(): Promise<void> {
 	rejectParks("Grok Build agent was replaced.");
 	catalogDollarsEmitted = 0;
+	catalogDollarsUnbilled = 0;
 	grokBuildSessionId = undefined;
 	await dispose();
 }
@@ -1002,15 +1006,16 @@ function startDrive(run: GrokBuildIsolateRun, token: number, turn: GrokBuildTurn
 				if (!current.closed) catalogDollarsEmitted -= catalogOnMessage;
 				return;
 			}
-			const charged = billed?.cost?.chargedCents;
-			const zeroCharge = charged === 0 && chargedCentsApplied === 0;
-			if (billed?.cost && charged !== undefined && (charged > chargedCentsApplied || zeroCharge)) {
-				const deltaDollars = (charged - chargedCentsApplied) / 100;
-				chargedCentsApplied = charged;
-				const priorCatalog = catalogDollarsEmitted - catalogOnMessage;
+			const rawCents = billed?.cost?.rawCostCents;
+			const zeroRaw = rawCents === 0 && rawCentsApplied === 0;
+			if (billed?.cost && rawCents !== undefined && (rawCents > rawCentsApplied || zeroRaw)) {
+				const deltaDollars = (rawCents - rawCentsApplied) / 100;
+				rawCentsApplied = rawCents;
+				const priorCatalog = catalogDollarsEmitted - catalogOnMessage + (zeroRaw ? catalogDollarsUnbilled : 0);
 				current.partial.usage.cost.total = deltaDollars - priorCatalog;
 				current.partial.usage.cost.totalFromProvider = true;
 				catalogDollarsEmitted = 0;
+				if (zeroRaw) catalogDollarsUnbilled = 0;
 			}
 			if (!current.sawText && result.result) {
 				current.blocks.appendText(result.result);
@@ -1079,7 +1084,8 @@ async function dispose(): Promise<void> {
 	clearHeldThinking();
 	modelCalls = [];
 	usageModel = undefined;
-	chargedCentsApplied = 0;
+	rawCentsApplied = 0;
+	catalogDollarsUnbilled += catalogDollarsEmitted;
 	catalogDollarsEmitted = 0;
 	driveToken += 1;
 	unwatch?.();
