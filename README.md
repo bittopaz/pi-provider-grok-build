@@ -86,16 +86,8 @@ If the catalog lists `reasoning`, `reasoning_effort`, `effort`, or `thinking`, t
 
 When the catalog lists `fast` as `false`, every request sends `fast=false`, at every thinking level.
 
-## Develop
+## Contribute
 
-On Node 24, use 24.22.3 or newer. Node 26 and later need 26.13.1 or newer. Node 25 is outside the supported range. With [mise](https://mise.jdx.dev), `mise install` installs the pinned Node.
-
-```sh
-npm test
-npm run typecheck
-npm run build
-```
-
-Commit a non-empty `## [Unreleased]` section in `CHANGELOG.md` first. Match the sections already in that file. Run `mise run release 0.0.5` with the version you are shipping. The task dates that entry, bumps the version, runs the checks, tags, and pushes `main` and the tag. The tag push creates the GitHub Release.
+See [CONTRIBUTING.md](CONTRIBUTING.md) for the Node version requirements, the checks, and the release process.
 
 This package is a renamed fork of [pi-cursor-sdk](https://github.com/fitchmultz/pi-cursor-sdk). It was previously published as [pi-provider-cursor](https://github.com/bittopaz/pi-provider-cursor), before Cursor became Grok Build.
