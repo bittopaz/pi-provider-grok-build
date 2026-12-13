@@ -1,6 +1,6 @@
 import { spawn } from "node:child_process";
 import { appendFileSync, openSync, writeFileSync } from "node:fs";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 const childPath = fileURLToPath(new URL("../../src/grok-build-isolate-child.ts", import.meta.url));
 const hookPath = fileURLToPath(new URL("./register-ts-hooks.mjs", import.meta.url));
@@ -9,10 +9,11 @@ if (!pidFile) process.exit(2);
 
 // The real child boots from TypeScript sources through the module hook,
 // which takes several seconds on a slow runner. The wait and the log must
-// outlive that.
+// outlive that. On Windows a bare drive-letter path reads as a "c:" URL
+// scheme that the ESM loader rejects, so --import takes a file URL.
 const log = openSync(`${pidFile}.log`, "w");
 
-const child = spawn(process.execPath, ["--import", hookPath, childPath], {
+const child = spawn(process.execPath, ["--import", pathToFileURL(hookPath).href, childPath], {
 	stdio: ["ignore", "ignore", log, "ipc"],
 	detached: true,
 });
