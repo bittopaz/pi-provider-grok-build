@@ -688,6 +688,32 @@ function tornTail(text: string): string | undefined {
 	return tail;
 }
 
+// An interleave does not tear a thinking sentence. A text delta that arrives,
+// or a thinking segment that completes, while the last thinking block's tail
+// does not end a sentence moves that fragment into the held buffers and the
+// block keeps everything through its last sentence boundary, so the close
+// events retract the fragment. The next thinking delta in this message
+// reopens it and the sentence continues in one block. This is the same hold
+// a tool-call close makes, moved to the interruption itself.
+function holdTornThinkingTail(current: Sink): void {
+	const last = current.partial.content.at(-1);
+	if (last?.type !== "thinking") return;
+	const tail = tornTail(last.thinking);
+	if (tail === undefined) return;
+	last.thinking = last.thinking.slice(0, last.thinking.length - tail.length);
+	holdThinking(tail);
+	void traceGrokBuildTurn("tail-held", { kind: "thinking", chars: tail.length, at: "interleave" });
+}
+
+// A fragment still held when a message ends without a same-run continuation —
+// a stop, an abort, an error, or a regenerated-answer cut — returns to that
+// message as a closing thinking block, so it never opens a later turn.
+function returnHeldThinking(current: Sink): void {
+	if (held.thinking.length === 0) return;
+	void traceGrokBuildTurn("tail-returned", { chars: held.thinking.join("").length });
+	flushHeldThinking(current.blocks);
+}
+
 function flushParks(): void {
 	const current = sink;
 	if (!current || current.closed) return;
@@ -713,14 +739,14 @@ function flushParks(): void {
 		if (tail !== undefined) {
 			last.text = last.text.slice(0, last.text.length - tail.length);
 			held.text = `${tail}${held.text}`;
-			void traceGrokBuildTurn("tail-held", { kind: "text", chars: tail.length });
+			void traceGrokBuildTurn("tail-held", { kind: "text", chars: tail.length, at: "close" });
 		}
 	} else if (last?.type === "thinking") {
 		const tail = tornTail(last.thinking);
 		if (tail !== undefined) {
 			last.thinking = last.thinking.slice(0, last.thinking.length - tail.length);
 			holdThinking(tail);
-			void traceGrokBuildTurn("tail-held", { kind: "thinking", chars: tail.length });
+			void traceGrokBuildTurn("tail-held", { kind: "thinking", chars: tail.length, at: "close" });
 		}
 	}
 	// The Pi stream closes on toolUse while wait() stays open. The next provider call resolves these parks.
@@ -911,6 +937,7 @@ function applyUpdate(update: InteractionUpdate, turn: GrokBuildTurn): void {
 			if (live !== undefined) held.text += update.text;
 			return;
 		}
+		holdTornThinkingTail(current);
 		current.blocks.appendText(update.text);
 		current.sawText = true;
 		current.answerStreamed = true;
@@ -946,6 +973,12 @@ function applyUpdate(update: InteractionUpdate, turn: GrokBuildTurn): void {
 			else failRegeneratedWithoutReply(current);
 			return;
 		}
+		// A fragment held across a text interleave reopens here, so the
+		// interrupted sentence continues inside one block.
+		if (held.thinking.length > 0) {
+			void traceGrokBuildTurn("tail-rejoined", { chars: held.thinking.join("").length });
+			flushHeldThinking(current.blocks);
+		}
 		current.blocks.appendThinking(update.text);
 		return;
 	}
@@ -955,6 +988,7 @@ function applyUpdate(update: InteractionUpdate, turn: GrokBuildTurn): void {
 			if (live !== undefined) finishHeldThinking();
 			return;
 		}
+		holdTornThinkingTail(current);
 		current.blocks.endThinking();
 		return;
 	}
@@ -1021,6 +1055,7 @@ function startDrive(run: GrokBuildIsolateRun, token: number, turn: GrokBuildTurn
 				current.blocks.appendText(result.result);
 				current.sawText = true;
 			}
+			returnHeldThinking(current);
 			current.blocks.close();
 			current.partial.stopReason = "stop";
 			closeSink(current);
@@ -1130,6 +1165,7 @@ function fail(turn: GrokBuildTurn, message: string): void {
 
 function finishAborted(current: Sink): void {
 	if (current.closed) return;
+	returnHeldThinking(current);
 	settleCalls(current.partial.usage, usageModel);
 	current.partial.stopReason = "aborted";
 	current.partial.errorMessage = ABORTED;
@@ -1140,6 +1176,7 @@ function finishAborted(current: Sink): void {
 
 function finishError(current: Sink, message: string): void {
 	if (current.closed) return;
+	returnHeldThinking(current);
 	settleCalls(current.partial.usage, usageModel);
 	current.partial.stopReason = "error";
 	current.partial.errorMessage = message;
@@ -1156,6 +1193,7 @@ function finishError(current: Sink, message: string): void {
 function cutRegeneratedAnswer(current: Sink): void {
 	clearFlushTimer();
 	settleCalls(current.partial.usage, usageModel);
+	returnHeldThinking(current);
 	current.blocks.close();
 	current.partial.stopReason = "stop";
 	closeSink(current);
@@ -1173,6 +1211,7 @@ function cutRegeneratedAnswer(current: Sink): void {
 function failRegeneratedWithoutReply(current: Sink): void {
 	clearFlushTimer();
 	settleCalls(current.partial.usage, usageModel);
+	returnHeldThinking(current);
 	current.blocks.close();
 	current.partial.stopReason = "error";
 	current.partial.errorMessage = NO_REPLY_REWRITE;

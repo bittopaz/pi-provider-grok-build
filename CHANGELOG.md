@@ -8,6 +8,7 @@
 
 ### Fixed
 
+- Fixed a thinking sentence staying torn when the model interrupted it with a visible reply. Grok Build sometimes stops its thinking mid-sentence, streams a status line, and resumes the same sentence; the interrupted fragment is now held off the message and reopened when the thinking continues, so the sentence reads whole in one block. A fragment the thinking never resumes stays on the message it belongs to.
 - Fixed a turn failing with `Grok Build agent isolate was not ready` when the network to Grok Build was slow. `Agent.create` fetches the model catalog and waits out its own ten-second ceiling before creating the agent unchecked, so the isolate's five-second boot budget killed healthy boots while that fetch stalled. The child now receives the saved model catalog for the API key and needs no network to boot, and the boot budget clears the ten-second ceiling for a first run with nothing saved.
 - Fixed a turn hanging before its first token when the model list request wedged. A refresh stopped waiting for `Cursor.models.list` forever; it now falls back to the saved catalog after ten seconds and honors Pi's abort signal.
 - Fixed the session footer keeping catalog dollars a later raw cost of zero should have cancelled. An agent replacement discarded the catalog already streamed to closed messages, so a session whose calls cost nothing at raw cost still showed a small cost. A replacement now carries those dollars and a later raw cost of zero cancels them.
