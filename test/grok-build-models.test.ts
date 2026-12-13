@@ -13,6 +13,7 @@ vi.mock("@cursor/sdk", () => ({
 }));
 
 import { FALLBACK_CURSOR_MODEL_ID, grokBuildModelFromListItem, grokBuildModelSelection, loadGrokBuildModels, rememberedGrokBuildModels } from "../src/grok-build-models.js";
+import { writeCachedGrokBuildModels } from "../src/grok-build-model-cache.js";
 
 function listTokenCount(count: number): string {
 	if (count >= 1_000_000) {
@@ -209,6 +210,29 @@ describe("loadGrokBuildModels", () => {
 			input: ["text", "image"],
 			reasoning: false,
 		});
+	});
+
+	it("stops waiting when the list never answers and falls back to the saved catalog", async () => {
+		const dir = tempDir();
+		writeCachedGrokBuildModels("test-key", [
+			{ id: "saved-model", displayName: "Saved Model" },
+		], dir);
+		sdk.list.mockImplementation(() => new Promise(() => undefined));
+		const models = await loadGrokBuildModels("test-key", dir, { deadlineMs: 50 });
+		expect(models.map((item) => item.id)).toEqual(["saved-model"]);
+	});
+
+	it("falls back to the single row when a hanging list has no saved catalog", async () => {
+		sdk.list.mockImplementation(() => new Promise(() => undefined));
+		const models = await loadGrokBuildModels("test-key", undefined, { deadlineMs: 50 });
+		expect(models.map((item) => item.id)).toEqual([FALLBACK_CURSOR_MODEL_ID]);
+	});
+
+	it("hands the list call the refresh signal", async () => {
+		sdk.list.mockResolvedValue([]);
+		const controller = new AbortController();
+		await loadGrokBuildModels("test-key", undefined, { signal: controller.signal, deadlineMs: 1_000 });
+		expect(sdk.list).toHaveBeenCalledWith({ apiKey: "test-key", signal: controller.signal });
 	});
 
 	it("remembers a successful list and reuses it without network", async () => {

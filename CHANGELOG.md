@@ -8,6 +8,8 @@
 
 ### Fixed
 
+- Fixed a turn failing with `Grok Build agent isolate was not ready` when the network to Grok Build was slow. `Agent.create` fetches the model catalog and waits out its own ten-second ceiling before creating the agent unchecked, so the isolate's five-second boot budget killed healthy boots while that fetch stalled. The child now receives the saved model catalog for the API key and needs no network to boot, and the boot budget clears the ten-second ceiling for a first run with nothing saved.
+- Fixed a turn hanging before its first token when the model list request wedged. A refresh stopped waiting for `Cursor.models.list` forever; it now falls back to the saved catalog after ten seconds and honors Pi's abort signal.
 - Fixed the session footer keeping catalog dollars a later raw cost of zero should have cancelled. An agent replacement discarded the catalog already streamed to closed messages, so a session whose calls cost nothing at raw cost still showed a small cost. A replacement now carries those dollars and a later raw cost of zero cancels them.
 - Fixed a thinking or text sentence that was torn by a tool call staying torn when it ended on a quote character. A trailing quote, apostrophe, or backtick reads as mid-word — as when the model streams `it` and continues `s a closure` after the tool result — so that fragment is held off the tool message now and the continuation reads as one sentence.
 - Fixed a wedged Grok Build agent staying alive on Windows. The kill used a POSIX process group, which Windows does not have, so it reported the process gone and left it running. The child is now killed directly on Windows, so a wedged turn clears and the session can retry.

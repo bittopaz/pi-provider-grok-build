@@ -192,13 +192,39 @@ export function rememberedGrokBuildModels(apiKey: string | undefined, cacheDir: 
 	return cached.map((item) => grokBuildModelFromListItem(item));
 }
 
+// The SDK's own create-time catalog ceiling is ten seconds; this matches it.
+export const GROK_BUILD_MODEL_LIST_DEADLINE_MS = 10_000;
+
+function withDeadline<T>(promise: Promise<T>, ms: number): Promise<T> {
+	// A settle that arrives after the deadline lost the race must not read as
+	// an unhandled rejection later in the process.
+	promise.catch(() => undefined);
+	return new Promise((resolve, reject) => {
+		const timer = setTimeout(() => reject(new Error(`Model list did not answer within ${ms}ms.`)), ms);
+		promise.then(
+			(value) => {
+				clearTimeout(timer);
+				resolve(value);
+			},
+			(error) => {
+				clearTimeout(timer);
+				reject(error);
+			},
+		);
+	});
+}
+
 export async function loadGrokBuildModels(
 	apiKey: string | undefined,
 	rememberTo?: string,
+	options?: { signal?: AbortSignal; deadlineMs?: number },
 ): Promise<ProviderModelConfig[]> {
 	if (!apiKey) return [fallbackGrokBuildModel()];
 	try {
-		const models = await Cursor.models.list({ apiKey });
+		const models = await withDeadline(Cursor.models.list({
+			apiKey,
+			...(options?.signal !== undefined ? { signal: options.signal } : {}),
+		}), options?.deadlineMs ?? GROK_BUILD_MODEL_LIST_DEADLINE_MS);
 		if (models.length === 0) return [fallbackGrokBuildModel()];
 		if (rememberTo) writeCachedGrokBuildModels(apiKey, models, rememberTo);
 		return models.map((item) => grokBuildModelFromListItem(item));

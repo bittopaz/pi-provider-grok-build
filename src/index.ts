@@ -124,7 +124,7 @@ export default function (pi: ExtensionAPI) {
 				: undefined;
 			const cacheDir = getAgentDir();
 			if (!context.allowNetwork) return rememberedGrokBuildModels(apiKey, cacheDir);
-			return loadGrokBuildModels(apiKey, cacheDir);
+			return loadGrokBuildModels(apiKey, cacheDir, { signal: context.signal });
 		},
 	});
 }

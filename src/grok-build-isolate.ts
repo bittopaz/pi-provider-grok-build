@@ -84,7 +84,10 @@ export const DEFAULT_ISOLATE_CLOCKS: IsolateClocks = {
 	pingMs: 5_000,
 	pongDeadlineMs: 10_000,
 	confirmDeadlineMs: 2_000,
-	bootMs: 5_000,
+	// The SDK's Agent.create waits out its own ten-second model catalog ceiling
+	// before creating the agent unchecked. A boot budget below that kills healthy
+	// boots on a slow network, so it must clear the ceiling with room to spawn.
+	bootMs: 15_000,
 	gracefulMs: 2_000,
 };
 

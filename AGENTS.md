@@ -10,13 +10,15 @@ Use local agents only. `local.fs` is `emptyFs()`, so the host workspace stays un
 
 Keep the session `JsonlLocalAgentStore` in a temporary directory. Delete that directory when the agent is disposed. Delete it when `Agent.create` fails too.
 
+The host sets `CURSOR_SDK_LOCAL_MODEL_CATALOG_JSON` from the saved model list for the API key before spawning the child, so `Agent.create` validates the model offline instead of fetching GET /v1/models and waiting out the SDK's ten-second ceiling. When no list is saved for the key the child fetches, and the boot budget clears that ten-second ceiling with room to spawn.
+
 The SDK reports an MCP tool result's image data as protobuf bytes while its update schema requires a base64 string, including when that result is nested under a task update. `parseUpdate` repairs that byte shape before the schema check, so a tool result that carries an image does not read as a protocol break. A value that is not bytes stays unrecognized. Any other unparseable frame still kills the isolate.
 
 ## Models
 
 Publish the windows in `CONTEXT_WINDOWS` in `src/grok-build-models.ts`. An id missing from that table is 128000 tokens. Output is 16384 tokens. Every model accepts images.
 
-When Pi refreshes models without a network, publish the last successful `Cursor.models.list` for that API key. If the list call fails, do the same when a saved list exists. An empty list, a missing API key, or no saved list publishes only `grok-4.6`.
+When Pi refreshes models without a network, publish the last successful `Cursor.models.list` for that API key. If the list call fails, do the same when a saved list exists. A list call that does not answer within ten seconds counts as a failure, and the refresh honors the abort signal Pi passes. An empty list, a missing API key, or no saved list publishes only `grok-4.6`.
 
 A catalog parameter named `reasoning`, `reasoning_effort`, `effort`, or `thinking` publishes `reasoning: true`. Use the first of those ids that lists values. Map a Pi thinking level onto the same catalog value when that value exists. Map `off` to `off`, then `none`, then `false`. Send the selected level as that parameter on `Agent.create` and `agent.send`. Omit the parameter when the selected level has no catalog value. A model with none of those parameters stays `reasoning: false`.
 

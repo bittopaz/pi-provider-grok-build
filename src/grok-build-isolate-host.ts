@@ -4,7 +4,9 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { getAgentDir } from "@earendil-works/pi-coding-agent";
 import type { RunResult } from "@cursor/sdk";
+import { readCachedGrokBuildModels } from "./grok-build-model-cache.js";
 import {
 	IsolateUnavailableError,
 	currentIsolateClocks,
@@ -75,7 +77,7 @@ async function startIsolate(launch: {
 		child = spawn(launch.execPath, [launch.scriptPath], {
 			stdio: childStdio,
 			detached: true,
-			env: childEnvironment(),
+			env: childEnvironment(savedCatalogJson(launch.init.apiKey)),
 		});
 	} catch (error) {
 		await rm(storeDir, { recursive: true, force: true }).catch(() => undefined);
@@ -84,10 +86,20 @@ async function startIsolate(launch: {
 	return bindChild(child, storeDir, launch.clocks, launch.init);
 }
 
-function childEnvironment(): NodeJS.ProcessEnv {
+function childEnvironment(catalogJson: string | undefined): NodeJS.ProcessEnv {
 	const env: NodeJS.ProcessEnv = { ...process.env };
 	if (process.versions.bun) env.BUN_BE_BUN = "1";
+	// Agent.create validates the model against a catalog. Without this variable
+	// it fetches GET /v1/models and waits out its own ten-second ceiling before
+	// creating the agent unchecked, so a slow network kills the boot inside the
+	// boot budget. The saved catalog for this key answers offline.
+	if (catalogJson !== undefined) env.CURSOR_SDK_LOCAL_MODEL_CATALOG_JSON = catalogJson;
 	return env;
+}
+
+function savedCatalogJson(apiKey: string): string | undefined {
+	const cached = readCachedGrokBuildModels(apiKey, getAgentDir());
+	return cached !== undefined ? JSON.stringify(cached) : undefined;
 }
 
 function bindChild(child: ChildProcess, storeDir: string, clocks: IsolateClocks, init: IsolateInit): Promise<GrokBuildIsolate> {
