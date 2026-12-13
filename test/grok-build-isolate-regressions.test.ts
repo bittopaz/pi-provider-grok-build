@@ -422,4 +422,161 @@ describe("isolate frame parsers", () => {
 			},
 		})).toBeUndefined();
 	});
+
+	it("normalizes an MCP tool result image that the SDK reports as protobuf bytes", () => {
+		const update = {
+			type: "tool-call-completed",
+			callId: "call-1",
+			modelCallId: "mc-1",
+			toolCall: {
+				type: "mcp",
+				args: { toolName: "read" },
+				result: {
+					status: "success",
+					value: {
+						isError: false,
+						content: [
+							{ text: { text: "Host copy: /tmp/shot.png (70 bytes)" } },
+							{ image: { data: new Uint8Array([1, 2, 3, 4]), mimeType: "image/png" } },
+						],
+					},
+				},
+			},
+		};
+		expect(parseChildMessage({ kind: "delta", id: "d1", update })).toEqual({
+			kind: "delta",
+			id: "d1",
+			update: {
+				type: "tool-call-completed",
+				callId: "call-1",
+				modelCallId: "mc-1",
+				toolCall: {
+					type: "mcp",
+					args: { toolName: "read" },
+					result: {
+						status: "success",
+						value: {
+							isError: false,
+							content: [
+								{ text: { text: "Host copy: /tmp/shot.png (70 bytes)" } },
+								{ image: { data: "AQIDBA==", mimeType: "image/png" } },
+							],
+						},
+					},
+				},
+			},
+		});
+
+		// The same bytes as a plain digit-key object, as a JSON round-trip would leave them.
+		const digitKeys: Record<string, unknown> = { "0": 5, "1": 6, "2": 7 };
+		const asObject = {
+			type: "tool-call-completed",
+			callId: "call-2",
+			modelCallId: "mc-2",
+			toolCall: {
+				type: "mcp",
+				args: { toolName: "read" },
+				result: {
+					status: "success",
+					value: {
+						isError: false,
+						content: [{ image: { data: digitKeys, mimeType: "image/png" } }],
+					},
+				},
+			},
+		};
+		expect(parseChildMessage({ kind: "delta", id: "d2", update: asObject })).toEqual({
+			kind: "delta",
+			id: "d2",
+			update: {
+				type: "tool-call-completed",
+				callId: "call-2",
+				modelCallId: "mc-2",
+				toolCall: {
+					type: "mcp",
+					args: { toolName: "read" },
+					result: {
+						status: "success",
+						value: {
+							isError: false,
+							content: [{ image: { data: "BQYH", mimeType: "image/png" } }],
+						},
+					},
+				},
+			},
+		});
+
+		for (const data of [42, { "0": 256 }, { "0": -1 }, { "0": 1.5 }, { "0": Number.NaN }, { "0": 1, "00": 2 }, [300, 2]]) {
+			expect(parseChildMessage({
+				kind: "delta",
+				id: "d3",
+				update: {
+					type: "tool-call-completed",
+					callId: "call-3",
+					modelCallId: "mc-3",
+					toolCall: {
+						type: "mcp",
+						args: { toolName: "read" },
+						result: {
+							status: "success",
+							value: {
+								isError: false,
+								content: [{ image: { data, mimeType: "image/png" } }],
+							},
+						},
+					},
+				},
+			})).toBeUndefined();
+		}
+	});
+
+	it("repairs image bytes nested under a task update", () => {
+		const taskUpdate = {
+			type: "tool-call-completed",
+			callId: "call-1",
+			modelCallId: "mc-1",
+			toolCall: {
+				type: "mcp",
+				args: { toolName: "read" },
+				result: {
+					status: "success",
+					value: {
+						isError: false,
+						content: [{ image: { data: { "0": 1, "1": 2, "2": 3, "3": 4 }, mimeType: "image/png" } }],
+					},
+				},
+			},
+		};
+		expect(parseChildMessage({
+			kind: "delta",
+			id: "d4",
+			update: {
+				type: "tool-call-delta",
+				callId: "outer",
+				modelCallId: "mc-outer",
+				taskUpdate,
+			},
+		})).toEqual({
+			kind: "delta",
+			id: "d4",
+			update: {
+				type: "tool-call-delta",
+				callId: "outer",
+				modelCallId: "mc-outer",
+				taskUpdate: {
+					...taskUpdate,
+					toolCall: {
+						...taskUpdate.toolCall,
+						result: {
+							status: "success",
+							value: {
+								isError: false,
+								content: [{ image: { data: "AQIDBA==", mimeType: "image/png" } }],
+							},
+						},
+					},
+				},
+			},
+		});
+	});
 });

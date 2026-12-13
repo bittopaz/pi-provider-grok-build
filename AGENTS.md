@@ -10,6 +10,8 @@ Use local agents only. `local.fs` is `emptyFs()`, so the host workspace stays un
 
 Keep the session `JsonlLocalAgentStore` in a temporary directory. Delete that directory when the agent is disposed. Delete it when `Agent.create` fails too.
 
+The SDK reports an MCP tool result's image data as protobuf bytes while its update schema requires a base64 string, including when that result is nested under a task update. `parseUpdate` repairs that byte shape before the schema check, so a tool result that carries an image does not read as a protocol break. A value that is not bytes stays unrecognized. Any other unparseable frame still kills the isolate.
+
 ## Models
 
 Publish the windows in `CONTEXT_WINDOWS` in `src/grok-build-models.ts`. An id missing from that table is 128000 tokens. Output is 16384 tokens. Every model accepts images.

@@ -463,7 +463,64 @@ function parseRunResult(value: unknown): RunResult | undefined {
 	};
 }
 
+// The SDK schema wants image data as base64. A tool result carries protobuf
+// bytes instead, including when that result is nested under a task update.
+// Repair that shape so the frame is not a protocol break. A value that is not
+// a byte stays unrecognized.
+function normalizeMcpImageBytes(value: unknown): void {
+	if (!isRecord(value)) return;
+	if (value.type === "tool-call-delta") {
+		const inner = value.taskUpdate;
+		if (isRecord(inner) && isToolCallUpdate(inner.type)) normalizeMcpImageBytes(inner);
+		return;
+	}
+	if (!isToolCallUpdate(value.type)) return;
+	const toolCall = value.toolCall;
+	if (!isRecord(toolCall) || toolCall.type !== "mcp") return;
+	const result = toolCall.result;
+	if (!isRecord(result) || result.status !== "success") return;
+	const success = result.value;
+	if (!isRecord(success)) return;
+	const content = success.content;
+	if (!Array.isArray(content)) return;
+	for (const item of content) {
+		if (!isRecord(item)) continue;
+		const image = item.image;
+		if (!isRecord(image)) continue;
+		const base64 = imageBytesToBase64(image.data);
+		if (base64 !== undefined) image.data = base64;
+	}
+}
+
+function isToolCallUpdate(type: unknown): boolean {
+	return type === "tool-call-started" || type === "tool-call-completed" || type === "partial-tool-call";
+}
+
+function isByte(value: unknown): value is number {
+	return typeof value === "number" && Number.isInteger(value) && value >= 0 && value <= 255;
+}
+
+function imageBytesToBase64(data: unknown): string | undefined {
+	if (data instanceof Uint8Array) return Buffer.from(data).toString("base64");
+	if (Array.isArray(data)) {
+		if (!data.every(isByte)) return undefined;
+		return Buffer.from(data).toString("base64");
+	}
+	if (!isRecord(data)) return undefined;
+	const keys = Object.keys(data);
+	if (keys.length === 0) return undefined;
+	const bytes = new Uint8Array(keys.length);
+	for (let index = 0; index < bytes.length; index += 1) {
+		const key = String(index);
+		const byte = data[key];
+		if (!Object.prototype.hasOwnProperty.call(data, key) || !isByte(byte)) return undefined;
+		bytes[index] = byte;
+	}
+	return Buffer.from(bytes).toString("base64");
+}
+
 function parseUpdate(value: unknown): InteractionUpdate | undefined {
+	normalizeMcpImageBytes(value);
 	const parsed = InteractionUpdateSchema.safeParse(value);
 	if (!parsed.success) return undefined;
 	return parsed.data;
