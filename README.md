@@ -14,7 +14,7 @@ For one run, load it without installing.
 pi -e git:github.com/bittopaz/pi-provider-grok-build
 ```
 
-Append `@v0.0.9` to that address to pin this release. In a checkout of this repo, run `pi -e .`.
+Append `@v0.1.0` to that address to pin this release. In a checkout of this repo, run `pi -e .`.
 
 ## Choose a model
 
