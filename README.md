@@ -26,6 +26,39 @@ pi --model grok-build/grok-4.7
 
 The id after `grok-build/` comes from your account's catalog. With no API key, or with nothing saved, the only model is `grok-4.6`. When a list is saved, Pi uses it if the network is off or the list call fails.
 
+## Configure
+
+The extension has no config file of its own. You configure it with the environment variables below and with Pi's own commands. It registers the `grok-build` provider and refreshes the model list from your account, so nothing else needs setup.
+
+### Authentication
+
+Set `GROK_BUILD_API_KEY`, or run `/login` in Pi and choose Grok Build. `/login` stores the key in Pi's credential store, and a stored key wins over the environment variable.
+
+### Environment variables
+
+| Variable | Effect | Default |
+| --- | --- | --- |
+| `GROK_BUILD_API_KEY` | The API key for your Grok Build account. A key stored by `/login` wins over this variable. | unset |
+| `PI_GROK_BUILD_TOOL_ARGS_DEBUG` | Any value except `0`, `false`, `no`, and `off` logs every forwarded tool call as one JSON line, with the arguments as the model delivered them and as Pi receives them. | off |
+| `PI_GROK_BUILD_TOOL_ARGS_DEBUG_FILE` | Where that log goes. | `grok-build-tool-args-debug.jsonl` under the temp directory |
+| `PI_GROK_BUILD_TURN_TRACE` | Any value except `0`, `false`, `no`, and `off` logs one JSON line per turn milestone, with event timings. Delta text stays out of the log. | off |
+| `PI_GROK_BUILD_TURN_TRACE_FILE` | Where that trace goes. | `pi-grok-build-turn-trace.jsonl` under the temp directory |
+
+On Windows the two file defaults land under the Windows temp directory.
+
+### Files
+
+These are all the files the extension writes.
+
+| File | Purpose |
+| --- | --- |
+| `~/.pi/agent/grok-build-model-list.json` | The model catalog, saved after every successful list. Pi reuses it while the network is off or a list call fails. Delete it any time. The next successful list rewrites it. |
+| `<temp>/pi-grok-build-tool-output/` | A tool result whose JSON encoding exceeds 11,000 bytes is written here, and the model is told to read that file. |
+| `<temp>/grok-build-tool-args-debug.jsonl` | The tool-argument log. Created only while `PI_GROK_BUILD_TOOL_ARGS_DEBUG` is set. |
+| `<temp>/pi-grok-build-turn-trace.jsonl` | The turn trace. Created only while `PI_GROK_BUILD_TURN_TRACE` is set. |
+
+The local Grok Build agent keeps its own session store in a temporary directory. That directory is deleted when the agent is disposed, so it never accumulates.
+
 ## What a session does
 
 The agent sees an empty file tree. Your workspace, your Grok Build rules, and your Grok Build plugins stay out. Pi passes every active tool, including extension tools such as `agent`. Each call runs in Pi, and the result goes back to the model. With no active tools, the agent receives none. Escape rejects a waiting tool call and cancels the run.
