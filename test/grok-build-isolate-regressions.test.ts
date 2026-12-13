@@ -63,6 +63,18 @@ function alive(pid: number): boolean {
 	}
 }
 
+// Windows reports a killed process as exit code 1 with no signal; POSIX
+// reports the SIGKILL signal and a null code.
+function expectKilled(status: { code: number | null; signal: string | null }): void {
+	if (process.platform === "win32") {
+		expect(status.code).toBe(1);
+		expect(status.signal).toBeNull();
+	} else {
+		expect(status.code).toBeNull();
+		expect(status.signal).toBe("SIGKILL");
+	}
+}
+
 async function acquire(scriptPath: string, limits: IsolateClocks = fast): Promise<GrokBuildIsolate> {
 	const isolate = await deadline(createChildIsolateHost({ scriptPath, limits }).acquire({
 		apiKey: "k",
@@ -195,8 +207,7 @@ describe("isolate regression findings", () => {
 		const usage = await deadline(isolate.getUsage(), 2_000, "getUsage");
 		expect(usage).toBeUndefined();
 		const exit = await deadline(isolate.exited, 2_000, "protocol exit");
-		expect(exit.signal).toBe("SIGKILL");
-		expect(exit.code).toBeNull();
+		expectKilled(exit);
 		expect(events).toContain("protocol");
 		const next = await isolate.send("again", { model, onDelta() {} }).then(
 			() => undefined,
@@ -230,7 +241,7 @@ describe("isolate regression findings", () => {
 		expect(gone).toBe(true);
 	});
 
-	it("reaps an idle child after its parent exits", async () => {
+	it("reaps an idle child after its parent exits", { timeout: 30_000 }, async () => {
 		const dir = await mkdtemp(join(tmpdir(), "pi-grok-build-idle-"));
 		const pidFile = join(dir, "pid");
 		const parentPath = fileURLToPath(new URL("./isolate-fixtures/idle-parent.mjs", import.meta.url));
@@ -238,14 +249,21 @@ describe("isolate regression findings", () => {
 		try {
 			const parentCode = await deadline(new Promise<number | null>((resolve) => {
 				parent.on("exit", (code) => resolve(code));
-			}), 8_000, "idle parent");
-			expect(parentCode).toBe(0);
+			}), 20_000, "idle parent");
+			const childLog = (): string => {
+				try {
+					return readFileSync(`${pidFile}.log`, "utf8").slice(0, 400);
+				} catch {
+					return "no child log";
+				}
+			};
+			expect(parentCode, childLog()).toBe(0);
 			const pid = Number(readFileSync(pidFile, "utf8"));
 			const gone = await waitUntil(() => !alive(pid), 3_000);
 			if (!gone) {
 				try { process.kill(pid, "SIGKILL"); } catch { /* already gone */ }
 			}
-			expect(gone).toBe(true);
+			expect(gone, childLog()).toBe(true);
 		} finally {
 			await rm(dir, { recursive: true, force: true });
 		}

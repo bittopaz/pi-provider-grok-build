@@ -59,6 +59,18 @@ async function exited(isolate: GrokBuildIsolate) {
 	return status;
 }
 
+// Windows reports a killed process as exit code 1 with no signal; POSIX
+// reports the SIGKILL signal and a null code.
+function expectKilled(status: { code: number | null; signal: string | null }): void {
+	if (process.platform === "win32") {
+		expect(status.code).toBe(1);
+		expect(status.signal).toBeNull();
+	} else {
+		expect(status.code).toBeNull();
+		expect(status.signal).toBe("SIGKILL");
+	}
+}
+
 async function release(isolate: GrokBuildIsolate | undefined) {
 	if (!isolate) return;
 	isolate.kill("test-cleanup");
@@ -98,8 +110,7 @@ async function wedge(mode: "spin" | "storm") {
 	expect(error.reason).toBe("wedged");
 	expect(error.message).toMatch(/fresh agent/);
 	const status = await exited(isolate);
-	expect(status.code).toBeNull();
-	expect(status.signal).toBe("SIGKILL");
+	expectKilled(status);
 }
 
 describe("child isolate host", () => {
@@ -158,8 +169,7 @@ describe("child isolate host", () => {
 		if (!(error instanceof IsolateUnavailableError)) return;
 		expect(error.reason).toBe("protocol");
 		const status = await exited(isolate);
-		expect(status.signal).toBe("SIGKILL");
-		expect(status.code).toBeNull();
+		expectKilled(status);
 	});
 
 	it("disposes a child that acknowledges and kills one that ignores dispose", async () => {
@@ -177,8 +187,7 @@ describe("child isolate host", () => {
 		await deadline(ignoring.dispose(), 8_000, "forced dispose");
 		expect(Date.now() - started).toBeLessThan(fast.gracefulMs + 1_000);
 		const killed = await exited(ignoring);
-		expect(killed.code).toBeNull();
-		expect(killed.signal).toBe("SIGKILL");
+		expectKilled(killed);
 	});
 
 	it("keeps the api key out of argv and env", async () => {
