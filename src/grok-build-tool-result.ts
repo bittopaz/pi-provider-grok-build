@@ -4,14 +4,14 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 /**
- * Cursor spills a custom tool result whose JSON exceeds 12KB onto an in-memory
+ * Grok Build spills a custom tool result whose JSON exceeds 12KB onto an in-memory
  * `/tmp` and shows the model `/tmp/<uuid>.txt`. That mount shadows the host
  * `/tmp`, so a later shell open fails. Stay under this encoded size instead.
  */
-export const CURSOR_TOOL_RESULT_JSON_LIMIT_BYTES = 11_000;
+export const GROK_BUILD_TOOL_RESULT_JSON_LIMIT_BYTES = 11_000;
 
-export function cursorToolResultText(text: string, save: (text: string) => string = writeHostCopy): string {
-	if (jsonBytes(text) <= CURSOR_TOOL_RESULT_JSON_LIMIT_BYTES) return text;
+export function grokBuildToolResultText(text: string, save: (text: string) => string = writeHostCopy): string {
+	if (jsonBytes(text) <= GROK_BUILD_TOOL_RESULT_JSON_LIMIT_BYTES) return text;
 	const bytes = Buffer.byteLength(text, "utf8");
 	let note: string;
 	try {
@@ -25,14 +25,14 @@ export function cursorToolResultText(text: string, save: (text: string) => strin
 	let preview = text;
 	for (;;) {
 		preview = `${note}\n${clipStart(text, budget)}\n---\n${clipEnd(text, budget)}`;
-		if (jsonBytes(preview) <= CURSOR_TOOL_RESULT_JSON_LIMIT_BYTES || budget === 0) break;
+		if (jsonBytes(preview) <= GROK_BUILD_TOOL_RESULT_JSON_LIMIT_BYTES || budget === 0) break;
 		budget = Math.floor(budget / 2);
 	}
 	return fit(preview);
 }
 
 function writeHostCopy(text: string): string {
-	const dir = join(tmpdir(), "pi-cursor-tool-output");
+	const dir = join(tmpdir(), "pi-grok-build-tool-output");
 	mkdirSync(dir, { recursive: true });
 	const file = join(dir, `${randomUUID()}.txt`);
 	writeFileSync(file, text);
@@ -42,7 +42,7 @@ function writeHostCopy(text: string): string {
 function fit(text: string): string {
 	let bytes = Buffer.byteLength(text, "utf8");
 	let out = text;
-	while (jsonBytes(out) > CURSOR_TOOL_RESULT_JSON_LIMIT_BYTES && bytes > 0) {
+	while (jsonBytes(out) > GROK_BUILD_TOOL_RESULT_JSON_LIMIT_BYTES && bytes > 0) {
 		bytes = Math.floor(bytes / 2);
 		out = clipStart(text, bytes);
 	}

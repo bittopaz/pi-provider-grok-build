@@ -12,7 +12,7 @@ vi.mock("@cursor/sdk", () => ({
 	Cursor: { models: { list: sdk.list } },
 }));
 
-import { FALLBACK_CURSOR_MODEL_ID, cursorModelFromListItem, cursorModelSelection, loadCursorModels, rememberedCursorModels } from "../src/cursor-models.js";
+import { FALLBACK_CURSOR_MODEL_ID, grokBuildModelFromListItem, grokBuildModelSelection, loadGrokBuildModels, rememberedGrokBuildModels } from "../src/grok-build-models.js";
 
 function listTokenCount(count: number): string {
 	if (count >= 1_000_000) {
@@ -30,7 +30,7 @@ function parameter(id: string, values: string[]) {
 	return { id, values: values.map((value) => ({ value })) };
 }
 
-describe("loadCursorModels", () => {
+describe("loadGrokBuildModels", () => {
 	const dirs: string[] = [];
 
 	beforeEach(() => {
@@ -42,7 +42,7 @@ describe("loadCursorModels", () => {
 	});
 
 	function tempDir(): string {
-		const dir = mkdtempSync(join(tmpdir(), "pi-cursor-models-"));
+		const dir = mkdtempSync(join(tmpdir(), "pi-grok-build-models-"));
 		dirs.push(dir);
 		return dir;
 	}
@@ -51,7 +51,7 @@ describe("loadCursorModels", () => {
 		sdk.list.mockResolvedValue([
 			{ id: "test-model", displayName: "Test Model", parameters: [{ id: "thinking", values: [] }] },
 		]);
-		const models = await loadCursorModels("test-key");
+		const models = await loadGrokBuildModels("test-key");
 		expect(models).toEqual([
 			expect.objectContaining({ id: "test-model", name: "Test Model", reasoning: false }),
 		]);
@@ -92,7 +92,7 @@ describe("loadCursorModels", () => {
 				parameters: [{ id: "fast", values: [{ value: "true" }, { value: "false" }] }],
 			},
 		]);
-		const models = await loadCursorModels("test-key");
+		const models = await loadGrokBuildModels("test-key");
 		expect(models[0]).toMatchObject({
 			id: "grok-4.7",
 			reasoning: true,
@@ -163,7 +163,7 @@ describe("loadCursorModels", () => {
 			["kimi-k3", "1.0M", "yes"],
 		] as const;
 		const rows = catalog.map((item) => {
-			const model = cursorModelFromListItem(item);
+			const model = grokBuildModelFromListItem(item);
 			if (model.type === "image" || model.type === "classifier") throw new Error("expected a chat model");
 			return [
 				model.id,
@@ -176,8 +176,8 @@ describe("loadCursorModels", () => {
 		expect(rows).toEqual(expected.map(([id, context, thinking]) => [id, context, thinking, "16.4K", "yes"]));
 		const grokItem = catalog.find((item) => item.id === "grok-4.7");
 		if (!grokItem) throw new Error("missing grok-4.7");
-		const grok = cursorModelFromListItem(grokItem);
-		expect(cursorModelSelection(grok, "high")).toEqual({
+		const grok = grokBuildModelFromListItem(grokItem);
+		expect(grokBuildModelSelection(grok, "high")).toEqual({
 			id: "grok-4.7",
 			params: [
 				{ id: "context", value: "500k" },
@@ -185,7 +185,7 @@ describe("loadCursorModels", () => {
 				{ id: "fast", value: "false" },
 			],
 		});
-		expect(cursorModelSelection(grok, undefined)).toEqual({
+		expect(grokBuildModelSelection(grok, undefined)).toEqual({
 			id: "grok-4.7",
 			params: [
 				{ id: "context", value: "500k" },
@@ -194,7 +194,7 @@ describe("loadCursorModels", () => {
 		});
 		const composerItem = catalog.find((item) => item.id === "composer-2.5");
 		if (!composerItem) throw new Error("missing composer-2.5");
-		expect(cursorModelSelection(cursorModelFromListItem(composerItem), undefined)).toEqual({
+		expect(grokBuildModelSelection(grokBuildModelFromListItem(composerItem), undefined)).toEqual({
 			id: "composer-2.5",
 			params: [{ id: "fast", value: "false" }],
 		});
@@ -202,7 +202,7 @@ describe("loadCursorModels", () => {
 
 	it("uses the fallback model when listing fails", async () => {
 		sdk.list.mockRejectedValue(new Error("offline"));
-		const models = await loadCursorModels("test-key");
+		const models = await loadGrokBuildModels("test-key");
 		expect(models.map((item) => item.id)).toEqual([FALLBACK_CURSOR_MODEL_ID]);
 		expect(models[0]).toMatchObject({
 			contextWindow: 256_000,
@@ -217,18 +217,18 @@ describe("loadCursorModels", () => {
 			{ id: "glm-5p3", displayName: "GLM 5.3" },
 			{ id: "grok-4.7", displayName: "Grok 4.7" },
 		]);
-		const listed = await loadCursorModels("test-key", dir);
+		const listed = await loadGrokBuildModels("test-key", dir);
 		expect(listed.map((item) => item.id)).toEqual(["glm-5p3", "grok-4.7"]);
-		expect(readFileSync(join(dir, "cursor-sdk-model-list.json"), "utf8")).not.toContain("test-key");
+		expect(readFileSync(join(dir, "grok-build-model-list.json"), "utf8")).not.toContain("test-key");
 
-		const remembered = rememberedCursorModels("test-key", dir);
+		const remembered = rememberedGrokBuildModels("test-key", dir);
 		expect(remembered.map((item) => item.id)).toEqual(["glm-5p3", "grok-4.7"]);
-		expect(rememberedCursorModels("other-key", dir).map((item) => item.id)).toEqual([FALLBACK_CURSOR_MODEL_ID]);
+		expect(rememberedGrokBuildModels("other-key", dir).map((item) => item.id)).toEqual([FALLBACK_CURSOR_MODEL_ID]);
 		expect(sdk.list).toHaveBeenCalledTimes(1);
 	});
 
 	it("sends fast=false at every thinking level", () => {
-		const grok = cursorModelFromListItem({
+		const grok = grokBuildModelFromListItem({
 			id: "grok-4.7",
 			displayName: "Grok 4.7",
 			parameters: [
@@ -239,21 +239,21 @@ describe("loadCursorModels", () => {
 		});
 		const context = { id: "context", value: "500k" };
 		const fast = { id: "fast", value: "false" };
-		expect(cursorModelSelection(grok, "low").params).toEqual([context, { id: "reasoning_effort", value: "low" }, fast]);
-		expect(cursorModelSelection(grok, "medium").params).toEqual([context, { id: "reasoning_effort", value: "medium" }, fast]);
-		expect(cursorModelSelection(grok, "high").params).toEqual([context, { id: "reasoning_effort", value: "high" }, fast]);
-		expect(cursorModelSelection(grok, "xhigh").params).toEqual([context, { id: "reasoning_effort", value: "xhigh" }, fast]);
+		expect(grokBuildModelSelection(grok, "low").params).toEqual([context, { id: "reasoning_effort", value: "low" }, fast]);
+		expect(grokBuildModelSelection(grok, "medium").params).toEqual([context, { id: "reasoning_effort", value: "medium" }, fast]);
+		expect(grokBuildModelSelection(grok, "high").params).toEqual([context, { id: "reasoning_effort", value: "high" }, fast]);
+		expect(grokBuildModelSelection(grok, "xhigh").params).toEqual([context, { id: "reasoning_effort", value: "xhigh" }, fast]);
 		for (const level of ["off", "minimal", "max", undefined]) {
-			expect(cursorModelSelection(grok, level).params).toEqual([context, fast]);
+			expect(grokBuildModelSelection(grok, level).params).toEqual([context, fast]);
 		}
 
-		const composer = cursorModelFromListItem({
+		const composer = grokBuildModelFromListItem({
 			id: "composer-2.5",
 			displayName: "Composer 2.5",
 			parameters: [parameter("fast", ["false", "true"])],
 		});
 		for (const level of ["off", "minimal", "low", "medium", "high", "xhigh", "max", undefined]) {
-			expect(cursorModelSelection(composer, level)).toEqual({
+			expect(grokBuildModelSelection(composer, level)).toEqual({
 				id: "composer-2.5",
 				params: [fast],
 			});
@@ -261,86 +261,86 @@ describe("loadCursorModels", () => {
 	});
 
 	it("sends fast=false only when the catalog lists that value", () => {
-		const fastOnly = cursorModelFromListItem({
+		const fastOnly = grokBuildModelFromListItem({
 			id: "composer-2.5",
 			displayName: "Composer 2.5",
 			parameters: [parameter("fast", ["true"])],
 		});
-		expect(cursorModelSelection(fastOnly, "high")).toEqual({ id: "composer-2.5" });
+		expect(grokBuildModelSelection(fastOnly, "high")).toEqual({ id: "composer-2.5" });
 
-		const noFast = cursorModelFromListItem({
+		const noFast = grokBuildModelFromListItem({
 			id: "kimi-k3",
 			displayName: "Kimi K3",
 			parameters: [parameter("reasoning", ["low", "high"])],
 		});
-		expect(cursorModelSelection(noFast, "high")).toEqual({
+		expect(grokBuildModelSelection(noFast, "high")).toEqual({
 			id: "kimi-k3",
 			params: [{ id: "reasoning", value: "high" }],
 		});
 	});
 
 	it("publishes the documented per-million token rates", () => {
-		expect(cursorModelFromListItem({ id: "grok-4.6", displayName: "Grok 4.6" }).cost).toEqual({
+		expect(grokBuildModelFromListItem({ id: "grok-4.6", displayName: "Grok 4.6" }).cost).toEqual({
 			input: 2,
 			output: 6,
 			cacheRead: 0.5,
 			cacheWrite: 0,
 		});
-		expect(cursorModelFromListItem({ id: "grok-4.5", displayName: "Grok 4.5" }).cost).toEqual({
+		expect(grokBuildModelFromListItem({ id: "grok-4.5", displayName: "Grok 4.5" }).cost).toEqual({
 			input: 2,
 			output: 6,
 			cacheRead: 0.5,
 			cacheWrite: 0,
 		});
-		expect(cursorModelFromListItem({ id: "grok-4.7", displayName: "Grok 4.7" }).cost).toEqual({
+		expect(grokBuildModelFromListItem({ id: "grok-4.7", displayName: "Grok 4.7" }).cost).toEqual({
 			input: 4,
 			output: 12,
 			cacheRead: 1,
 			cacheWrite: 0,
 		});
-		expect(cursorModelFromListItem({ id: "composer-2.5", displayName: "Composer 2.5" }).cost).toEqual({
+		expect(grokBuildModelFromListItem({ id: "composer-2.5", displayName: "Composer 2.5" }).cost).toEqual({
 			input: 0.5,
 			output: 2.5,
 			cacheRead: 0.2,
 			cacheWrite: 0,
 		});
-		expect(cursorModelFromListItem({ id: "kimi-k3", displayName: "Kimi" }).cost).toEqual({
+		expect(grokBuildModelFromListItem({ id: "kimi-k3", displayName: "Kimi" }).cost).toEqual({
 			input: 3,
 			output: 15,
 			cacheRead: 0.3,
 			cacheWrite: 0,
 		});
-		expect(cursorModelFromListItem({ id: "kimi-k2.7-code", displayName: "Kimi K2.7 Code" }).cost).toEqual({
+		expect(grokBuildModelFromListItem({ id: "kimi-k2.7-code", displayName: "Kimi K2.7 Code" }).cost).toEqual({
 			input: 0.95,
 			output: 4,
 			cacheRead: 0.19,
 			cacheWrite: 0,
 		});
-		expect(cursorModelFromListItem({ id: "glm-5p3", displayName: "GLM 5.3" }).cost).toEqual({
+		expect(grokBuildModelFromListItem({ id: "glm-5p3", displayName: "GLM 5.3" }).cost).toEqual({
 			input: 1.4,
 			output: 4.4,
 			cacheRead: 0.26,
 			cacheWrite: 0,
 		});
-		expect(cursorModelFromListItem({ id: "glm-5p3-flash", displayName: "GLM 5.3 Flash" }).cost).toEqual({
+		expect(grokBuildModelFromListItem({ id: "glm-5p3-flash", displayName: "GLM 5.3 Flash" }).cost).toEqual({
 			input: 0.15,
 			output: 0.5,
 			cacheRead: 0.029,
 			cacheWrite: 0,
 		});
-		expect(cursorModelFromListItem({ id: "glm-5.2", displayName: "GLM 5.2" }).cost).toEqual({
+		expect(grokBuildModelFromListItem({ id: "glm-5.2", displayName: "GLM 5.2" }).cost).toEqual({
 			input: 1.4,
 			output: 4.4,
 			cacheRead: 0.26,
 			cacheWrite: 0,
 		});
-		expect(cursorModelFromListItem({ id: "deepseek-v41-flash-1017", displayName: "DeepSeek" }).cost).toEqual({
+		expect(grokBuildModelFromListItem({ id: "deepseek-v41-flash-1017", displayName: "DeepSeek" }).cost).toEqual({
 			input: 0.3,
 			output: 1.2,
 			cacheRead: 0.006,
 			cacheWrite: 0,
 		});
-		expect(cursorModelFromListItem({ id: "unknown-model", displayName: "Unknown" }).cost).toEqual({
+		expect(grokBuildModelFromListItem({ id: "unknown-model", displayName: "Unknown" }).cost).toEqual({
 			input: 0,
 			output: 0,
 			cacheRead: 0,
@@ -351,8 +351,8 @@ describe("loadCursorModels", () => {
 	it("does not remember a failed list", async () => {
 		const dir = tempDir();
 		sdk.list.mockRejectedValue(new Error("offline"));
-		await loadCursorModels("test-key", dir);
-		expect(rememberedCursorModels("test-key", dir).map((item) => item.id)).toEqual([FALLBACK_CURSOR_MODEL_ID]);
+		await loadGrokBuildModels("test-key", dir);
+		expect(rememberedGrokBuildModels("test-key", dir).map((item) => item.id)).toEqual([FALLBACK_CURSOR_MODEL_ID]);
 	});
 
 	it("returns the cached catalog when a later list fails", async () => {
@@ -361,10 +361,10 @@ describe("loadCursorModels", () => {
 			{ id: "glm-5p3", displayName: "GLM 5.3" },
 			{ id: "grok-4.7", displayName: "Grok 4.7" },
 		]);
-		await loadCursorModels("test-key", dir);
+		await loadGrokBuildModels("test-key", dir);
 
 		sdk.list.mockRejectedValue(new Error("offline"));
-		const models = await loadCursorModels("test-key", dir);
+		const models = await loadGrokBuildModels("test-key", dir);
 		expect(models.map((item) => item.id)).toEqual(["glm-5p3", "grok-4.7"]);
 	});
 });

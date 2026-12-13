@@ -10,15 +10,15 @@ import {
 	IsolateUnavailableError,
 	parseChildMessage,
 	parseParentMessage,
-	setCursorIsolateClocks,
-	setCursorIsolateHost,
-	setCursorIsolateScript,
-	type CursorIsolate,
+	setGrokBuildIsolateClocks,
+	setGrokBuildIsolateHost,
+	setGrokBuildIsolateScript,
+	type GrokBuildIsolate,
 	type IsolateClocks,
-} from "../src/cursor-isolate.js";
-import { createChildIsolateHost } from "../src/cursor-isolate-host.js";
-import { resetCursorSession, streamCursor } from "../src/cursor-provider.js";
-import { model as sessionModel, transcript } from "./cursor-stream-harness.js";
+} from "../src/grok-build-isolate.js";
+import { createChildIsolateHost } from "../src/grok-build-isolate-host.js";
+import { resetGrokBuildSession, streamGrokBuild } from "../src/grok-build-provider.js";
+import { model as sessionModel, transcript } from "./grok-build-stream-harness.js";
 
 const model = { id: "m" };
 const fast: IsolateClocks = {
@@ -36,7 +36,7 @@ const cancelClocks: IsolateClocks = {
 	gracefulMs: 200,
 };
 
-const held: CursorIsolate[] = [];
+const held: GrokBuildIsolate[] = [];
 
 function deadline<T>(promise: Promise<T>, ms: number, label: string): Promise<T> {
 	return new Promise((resolve, reject) => {
@@ -63,7 +63,7 @@ function alive(pid: number): boolean {
 	}
 }
 
-async function acquire(scriptPath: string, limits: IsolateClocks = fast): Promise<CursorIsolate> {
+async function acquire(scriptPath: string, limits: IsolateClocks = fast): Promise<GrokBuildIsolate> {
 	const isolate = await deadline(createChildIsolateHost({ scriptPath, limits }).acquire({
 		apiKey: "k",
 		model,
@@ -98,14 +98,14 @@ function lines(path: string): string[] {
 }
 
 afterEach(async () => {
-	delete process.env.PI_CURSOR_ISOLATE_FIXTURE;
-	delete process.env.PI_CURSOR_ISOLATE_SPAWN_LOG;
-	delete process.env.PI_CURSOR_ISOLATE_USAGE;
-	setCursorIsolateScript(undefined);
-	setCursorIsolateClocks({});
-	setCursorIsolateHost(undefined);
+	delete process.env.PI_GROK_BUILD_ISOLATE_FIXTURE;
+	delete process.env.PI_GROK_BUILD_ISOLATE_SPAWN_LOG;
+	delete process.env.PI_GROK_BUILD_ISOLATE_USAGE;
+	setGrokBuildIsolateScript(undefined);
+	setGrokBuildIsolateClocks({});
+	setGrokBuildIsolateHost(undefined);
 	await releaseAll();
-	await resetCursorSession();
+	await resetGrokBuildSession();
 });
 
 describe("isolate regression findings", () => {
@@ -176,7 +176,7 @@ describe("isolate regression findings", () => {
 	});
 
 	it("keeps a finished turn and emits protocol when usage omits totalTokens", async () => {
-		process.env.PI_CURSOR_ISOLATE_USAGE = "incomplete";
+		process.env.PI_GROK_BUILD_ISOLATE_USAGE = "incomplete";
 		const isolate = await acquire(fileURLToPath(new URL("./isolate-fixtures/parse-loop.mjs", import.meta.url)));
 		const events: string[] = [];
 		isolate.onEvent((event) => events.push(event.kind));
@@ -207,9 +207,9 @@ describe("isolate regression findings", () => {
 	});
 
 	it("rejects boot and removes storeDir when spawn emits error without exit", async () => {
-		const prefix = `pi-cursor-spawn-miss-${randomUUID()}-`;
+		const prefix = `pi-grok-build-spawn-miss-${randomUUID()}-`;
 		const host = createChildIsolateHost({
-			execPath: "/no/such/cursor-isolate-node",
+			execPath: "/no/such/grok-build-isolate-node",
 			scriptPath: fileURLToPath(new URL("./isolate-fixtures/child.mjs", import.meta.url)),
 			storePrefix: prefix,
 			limits: fast,
@@ -231,7 +231,7 @@ describe("isolate regression findings", () => {
 	});
 
 	it("reaps an idle child after its parent exits", async () => {
-		const dir = await mkdtemp(join(tmpdir(), "pi-cursor-idle-"));
+		const dir = await mkdtemp(join(tmpdir(), "pi-grok-build-idle-"));
 		const pidFile = join(dir, "pid");
 		const parentPath = fileURLToPath(new URL("./isolate-fixtures/idle-parent.mjs", import.meta.url));
 		const parent = spawn(process.execPath, [parentPath, pidFile], { stdio: "ignore" });
@@ -252,33 +252,33 @@ describe("isolate regression findings", () => {
 	});
 
 	it("retries the child after a boot failure instead of latching the fallback", async () => {
-		const dir = await mkdtemp(join(tmpdir(), "pi-cursor-probe-"));
+		const dir = await mkdtemp(join(tmpdir(), "pi-grok-build-probe-"));
 		const logPath = join(dir, "pids");
-		process.env.PI_CURSOR_ISOLATE_FIXTURE = "boot-spin";
-		process.env.PI_CURSOR_ISOLATE_SPAWN_LOG = logPath;
-		setCursorIsolateClocks({
+		process.env.PI_GROK_BUILD_ISOLATE_FIXTURE = "boot-spin";
+		process.env.PI_GROK_BUILD_ISOLATE_SPAWN_LOG = logPath;
+		setGrokBuildIsolateClocks({
 			pingMs: 40,
 			pongDeadlineMs: 80,
 			confirmDeadlineMs: 30,
 			bootMs: 250,
 			gracefulMs: 80,
 		});
-		setCursorIsolateScript(fileURLToPath(new URL("./isolate-fixtures/child.mjs", import.meta.url)));
-		setCursorIsolateHost(undefined);
+		setGrokBuildIsolateScript(fileURLToPath(new URL("./isolate-fixtures/child.mjs", import.meta.url)));
+		setGrokBuildIsolateHost(undefined);
 		const warnings: string[] = [];
 		const original = console.warn;
 		console.warn = (...args: unknown[]) => {
 			warnings.push(args.map((arg) => String(arg)).join(" "));
 		};
 		try {
-			const first = await deadline(streamCursor(sessionModel, transcript([
+			const first = await deadline(streamGrokBuild(sessionModel, transcript([
 				{ role: "user", content: "boot wedge", timestamp: 1 },
 			]), { apiKey: "test-key" }).result(), 8_000, "first turn");
 			expect(first.stopReason).toBe("error");
 			expect(first.errorMessage).toMatch(/fresh agent/);
 			expect(first.errorMessage).not.toMatch(/Invalid User API Key/);
 
-			const second = await deadline(streamCursor(sessionModel, transcript([
+			const second = await deadline(streamGrokBuild(sessionModel, transcript([
 				{ role: "user", content: "second turn", timestamp: 2 },
 			]), { apiKey: "test-key" }).result(), 8_000, "second turn");
 			expect(second.stopReason).toBe("error");

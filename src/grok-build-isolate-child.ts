@@ -8,8 +8,8 @@ import {
 	type SDKCustomToolResult,
 	type SDKJsonValue,
 } from "@cursor/sdk";
-import { withMutedSdkOutput } from "./cursor-output.js";
-import { parseParentMessage, type ChildToParent, type ParentToChild } from "./cursor-isolate.js";
+import { withMutedSdkOutput } from "./grok-build-output.js";
+import { parseParentMessage, type ChildToParent, type ParentToChild } from "./grok-build-isolate.js";
 
 const runs = new Map<string, Run>();
 const toolWaiters = new Map<string, {
@@ -121,7 +121,7 @@ async function boot(message: Extract<ParentToChild, { kind: "create" }>): Promis
 async function sendRun(message: Extract<ParentToChild, { kind: "send" }>): Promise<void> {
 	const current = agent;
 	if (!current) {
-		reply({ kind: "fail", id: message.id, message: "Cursor agent isolate is not ready." });
+		reply({ kind: "fail", id: message.id, message: "Grok Build agent isolate is not ready." });
 		return;
 	}
 	const tools: Record<string, SDKCustomTool> = {};
@@ -236,7 +236,7 @@ async function steer(message: Extract<ParentToChild, { kind: "steer" }>): Promis
 async function reportUsage(id: string): Promise<void> {
 	const current = agent;
 	if (!current) {
-		reply({ kind: "fail", id, message: "Cursor agent isolate is not ready." });
+		reply({ kind: "fail", id, message: "Grok Build agent isolate is not ready." });
 		return;
 	}
 	try {

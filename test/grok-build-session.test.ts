@@ -3,7 +3,7 @@ import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { assistant, model, transcript } from "./cursor-stream-harness.js";
+import { assistant, model, transcript } from "./grok-build-stream-harness.js";
 
 const sdk = vi.hoisted(() => ({
 	create: vi.fn(),
@@ -23,20 +23,20 @@ vi.mock("@cursor/sdk", () => ({
 	},
 }));
 
-import { cursorReplayBudgetChars } from "../src/cursor-prompt.js";
-import { RUN_SILENCE_MS, setCursorRunSilenceMs } from "../src/cursor-session.js";
-import { resetCursorSession, setCursorToolSource, streamCursor } from "../src/cursor-provider.js";
-import { setCursorIsolateHost } from "../src/cursor-isolate.js";
-import { createInProcessIsolateHost } from "../src/cursor-isolate-inprocess.js";
+import { grokBuildReplayBudgetChars } from "../src/grok-build-prompt.js";
+import { RUN_SILENCE_MS, setGrokBuildRunSilenceMs } from "../src/grok-build-session.js";
+import { resetGrokBuildSession, setGrokBuildToolSource, streamGrokBuild } from "../src/grok-build-provider.js";
+import { setGrokBuildIsolateHost } from "../src/grok-build-isolate.js";
+import { createInProcessIsolateHost } from "../src/grok-build-isolate-inprocess.js";
 
-setCursorIsolateHost(createInProcessIsolateHost());
+setGrokBuildIsolateHost(createInProcessIsolateHost());
 
-describe("streamCursor", () => {
+describe("streamGrokBuild", () => {
 	beforeEach(async () => {
 		sdk.create.mockReset();
 		sdk.storeDirs.length = 0;
-		setCursorToolSource(() => []);
-		await resetCursorSession();
+		setGrokBuildToolSource(() => []);
+		await resetGrokBuildSession();
 	});
 
 	function finishedAgent(send: ReturnType<typeof vi.fn>) {
@@ -58,7 +58,7 @@ describe("streamCursor", () => {
 			[Symbol.asyncDispose]: async () => undefined,
 		});
 
-		const message = await streamCursor(model, transcript([
+		const message = await streamGrokBuild(model, transcript([
 			{ role: "user", content: "first turn", timestamp: 1 },
 			assistant("ack"),
 			{ role: "user", content: "second turn", timestamp: 2 },
@@ -84,7 +84,7 @@ describe("streamCursor", () => {
 		finishedAgent(send);
 		const tight = { ...model, contextWindow: 80, maxTokens: 20 };
 		const question = "shadcn-4.24.1 adopt ui-sdk";
-		const message = await streamCursor(tight, transcript([
+		const message = await streamGrokBuild(tight, transcript([
 			{ role: "user", content: `OLD-getByLabel-failure ${"x".repeat(4000)}`, timestamp: 1 },
 			assistant("still failing"),
 			{ role: "user", content: question, timestamp: 2 },
@@ -92,7 +92,7 @@ describe("streamCursor", () => {
 
 		expect(message.stopReason).toBe("stop");
 		const text = String(send.mock.calls[0]?.[0]);
-		const budget = cursorReplayBudgetChars(tight.contextWindow, tight.maxTokens);
+		const budget = grokBuildReplayBudgetChars(tight.contextWindow, tight.maxTokens);
 		expect(text).toContain(question);
 		expect(text.length).toBeLessThanOrEqual(budget);
 		expect(text).not.toContain("OLD-getByLabel-failure");
@@ -109,7 +109,7 @@ describe("streamCursor", () => {
 			[Symbol.asyncDispose]: async () => undefined,
 		});
 
-		const message = await streamCursor(model, transcript([
+		const message = await streamGrokBuild(model, transcript([
 			{ role: "system", content: "Spawn a subagent for the fix.", timestamp: 0 },
 			{ role: "user", content: "fix the prompt", timestamp: 1 },
 		]), { apiKey: "test-key" }).result();
@@ -138,7 +138,7 @@ describe("streamCursor", () => {
 			[Symbol.asyncDispose]: async () => undefined,
 		});
 
-		const message = await streamCursor(model, transcript([
+		const message = await streamGrokBuild(model, transcript([
 			{
 				...assistant(""),
 				content: [
@@ -178,7 +178,7 @@ describe("streamCursor", () => {
 			[Symbol.asyncDispose]: async () => undefined,
 		});
 
-		const message = await streamCursor(model, transcript([
+		const message = await streamGrokBuild(model, transcript([
 			{ role: "user", content: "ping", timestamp: 1 },
 		]), {
 			apiKey: "test-key",
@@ -193,7 +193,7 @@ describe("streamCursor", () => {
 		expect(storeDir).toEqual(expect.any(String));
 		if (!storeDir) return;
 		expect(existsSync(storeDir)).toBe(true);
-		await resetCursorSession();
+		await resetGrokBuildSession();
 		expect(existsSync(storeDir)).toBe(false);
 	});
 
@@ -204,10 +204,10 @@ describe("streamCursor", () => {
 		}));
 		finishedAgent(send);
 
-		const first = await streamCursor(model, transcript([
+		const first = await streamGrokBuild(model, transcript([
 			{ role: "user", content: "first turn", timestamp: 1 },
 		]), { apiKey: "test-key" }).result();
-		const second = await streamCursor(model, transcript([
+		const second = await streamGrokBuild(model, transcript([
 			{ role: "user", content: "first turn", timestamp: 1 },
 			assistant("ok"),
 			{ role: "user", content: "second turn", timestamp: 2 },
@@ -227,13 +227,13 @@ describe("streamCursor", () => {
 		}));
 		finishedAgent(send);
 
-		const side = await streamCursor(model, transcript([
+		const side = await streamGrokBuild(model, transcript([
 			{ role: "user", content: "first turn", timestamp: 1 },
 			assistant("ack"),
 			{ role: "user", content: "side question", timestamp: 2 },
 			assistant("side answer"),
 		]), { apiKey: "test-key" }).result();
-		const branched = await streamCursor(model, transcript([
+		const branched = await streamGrokBuild(model, transcript([
 			{ role: "user", content: "first turn", timestamp: 1 },
 			assistant("ack"),
 			{ role: "user", content: "the page is blank", timestamp: 3 },
@@ -256,12 +256,12 @@ describe("streamCursor", () => {
 		}));
 		finishedAgent(send);
 
-		const first = await streamCursor(model, transcript([
+		const first = await streamGrokBuild(model, transcript([
 			{ role: "user", content: "first turn", timestamp: 1 },
 			assistant("ack"),
 			{ role: "user", content: "side question", timestamp: 2 },
 		]), { apiKey: "test-key" }).result();
-		const edited = await streamCursor(model, transcript([
+		const edited = await streamGrokBuild(model, transcript([
 			{ role: "user", content: "first turn", timestamp: 1 },
 			assistant("ack"),
 			{ role: "user", content: "edited question", timestamp: 2 },
@@ -286,23 +286,23 @@ describe("streamCursor", () => {
 		}));
 		finishedAgent(send);
 
-		const first = await streamCursor(model, transcript([
+		const first = await streamGrokBuild(model, transcript([
 			{ role: "user", content: "first turn", timestamp: 1 },
 		]), { apiKey: "test-key" }).result();
-		const again = await streamCursor(model, transcript([
+		const again = await streamGrokBuild(model, transcript([
 			{ role: "user", content: "first turn", timestamp: 1 },
 			assistant("ack"),
 		]), { apiKey: "test-key" }).result();
 
 		expect(first.stopReason).toBe("stop");
 		expect(again.stopReason).toBe("error");
-		expect(again.errorMessage).toBe("Cursor has no new user text.");
+		expect(again.errorMessage).toBe("Grok Build has no new user text.");
 		expect(sdk.create).toHaveBeenCalledTimes(1);
 		expect(send).toHaveBeenCalledTimes(1);
 	});
 
 	it("returns the Pi tool call and feeds the result back", async () => {
-		setCursorToolSource(() => [{
+		setGrokBuildToolSource(() => [{
 			name: "read",
 			description: "Read file contents",
 			inputSchema: { type: "object", properties: { path: { type: "string" } } },
@@ -324,7 +324,7 @@ describe("streamCursor", () => {
 		});
 		finishedAgent(send);
 
-		const called = await streamCursor(model, transcript([
+		const called = await streamGrokBuild(model, transcript([
 			{ role: "user", content: "read the notes", timestamp: 1 },
 		]), { apiKey: "test-key" }).result();
 
@@ -340,13 +340,13 @@ describe("streamCursor", () => {
 			local: { settingSources: [], fs: { kind: "empty-fs" } },
 		});
 
-		const answered = await streamCursor(model, transcript([
+		const answered = await streamGrokBuild(model, transcript([
 			{ role: "user", content: "read the notes", timestamp: 1 },
 			{
 				role: "assistant",
 				content: [{ type: "toolCall", id: "call-1", name: "read", arguments: { path: "README.org" } }],
-				api: "cursor-sdk",
-				provider: "cursor",
+				api: "grok-build-sdk",
+				provider: "grok-build",
 				model: model.id,
 				usage: called.usage,
 				stopReason: "toolUse",
@@ -370,9 +370,9 @@ describe("streamCursor", () => {
 	});
 
 	it("fails a turn whose run goes silent mid-reply", async () => {
-		setCursorRunSilenceMs(250);
+		setGrokBuildRunSilenceMs(250);
 		try {
-			setCursorToolSource(() => [{
+			setGrokBuildToolSource(() => [{
 				name: "read",
 				description: "Read file contents",
 				inputSchema: { type: "object", properties: { path: { type: "string" } } },
@@ -393,18 +393,18 @@ describe("streamCursor", () => {
 			});
 			finishedAgent(send);
 
-			const called = await streamCursor(model, transcript([
+			const called = await streamGrokBuild(model, transcript([
 				{ role: "user", content: "read the notes", timestamp: 1 },
 			]), { apiKey: "test-key" }).result();
 			expect(called.stopReason).toBe("toolUse");
 
-			const resumed = streamCursor(model, transcript([
+			const resumed = streamGrokBuild(model, transcript([
 				{ role: "user", content: "read the notes", timestamp: 1 },
 				{
 					role: "assistant",
 					content: [{ type: "toolCall", id: "call-1", name: "read", arguments: { path: "README.org" } }],
-					api: "cursor-sdk",
-					provider: "cursor",
+					api: "grok-build-sdk",
+					provider: "grok-build",
 					model: model.id,
 					usage: called.usage,
 					stopReason: "toolUse",
@@ -428,12 +428,12 @@ describe("streamCursor", () => {
 			expect(answered.stopReason).toBe("error");
 			expect(answered.errorMessage).toContain("timed out");
 		} finally {
-			setCursorRunSilenceMs(RUN_SILENCE_MS);
+			setGrokBuildRunSilenceMs(RUN_SILENCE_MS);
 		}
 	});
 
 	it("replays on a fresh agent instead of resuming a disposed agent's parked call", async () => {
-		setCursorToolSource(() => [{
+		setGrokBuildToolSource(() => [{
 			name: "read",
 			description: "Read file contents",
 			inputSchema: { type: "object", properties: { path: { type: "string" } } },
@@ -473,22 +473,22 @@ describe("streamCursor", () => {
 				[Symbol.asyncDispose]: secondDispose,
 			});
 
-		const called = await streamCursor(model, transcript([
+		const called = await streamGrokBuild(model, transcript([
 			{ role: "user", content: "read the notes", timestamp: 1 },
 			]), { apiKey: "test-key" }).result();
 		expect(called.stopReason).toBe("toolUse");
 
 		// The run fails while Pi still holds the delivered tool call.
-		failRun?.(new Error("Cursor run failed."));
+		failRun?.(new Error("Grok Build run failed."));
 		await vi.waitFor(() => expect(firstDispose).toHaveBeenCalled());
 
-		const answered = streamCursor(model, transcript([
+		const answered = streamGrokBuild(model, transcript([
 			{ role: "user", content: "read the notes", timestamp: 1 },
 			{
 				role: "assistant",
 				content: [{ type: "toolCall", id: "call-1", name: "read", arguments: { path: "README.org" } }],
-				api: "cursor-sdk",
-				provider: "cursor",
+				api: "grok-build-sdk",
+				provider: "grok-build",
 				model: model.id,
 					usage: called.usage,
 					stopReason: "toolUse",
@@ -512,11 +512,11 @@ describe("streamCursor", () => {
 			expect(replayed.stopReason).toBe("stop");
 			expect(sdk.create).toHaveBeenCalledTimes(2);
 			expect(String(secondSend.mock.calls[0]?.[0])).toContain("read the notes");
-			await expect(parked).rejects.toThrow("Cursor agent was disposed.");
+			await expect(parked).rejects.toThrow("Grok Build agent was disposed.");
 	});
 
 	it("answers an empty-argument call for a schema with required fields without delivering it", async () => {
-		setCursorToolSource(() => [{
+		setGrokBuildToolSource(() => [{
 			name: "grep",
 			description: "Search file contents",
 			inputSchema: { type: "object", properties: { pattern: { type: "string" } }, required: ["pattern"] },
@@ -538,7 +538,7 @@ describe("streamCursor", () => {
 		});
 		finishedAgent(send);
 
-		const message = await streamCursor(model, transcript([
+		const message = await streamGrokBuild(model, transcript([
 			{ role: "user", content: "search the notes", timestamp: 1 },
 		]), { apiKey: "test-key" }).result();
 
@@ -552,7 +552,7 @@ describe("streamCursor", () => {
 	});
 
 	it("parks an empty-argument call when the schema has no required fields", async () => {
-		setCursorToolSource(() => [{
+		setGrokBuildToolSource(() => [{
 			name: "echo",
 			description: "Echo a label",
 			inputSchema: { type: "object", properties: { label: { type: "string" } } },
@@ -567,7 +567,7 @@ describe("streamCursor", () => {
 		});
 		finishedAgent(send);
 
-		const message = await streamCursor(model, transcript([
+		const message = await streamGrokBuild(model, transcript([
 			{ role: "user", content: "echo", timestamp: 1 },
 		]), { apiKey: "test-key" }).result();
 
@@ -576,7 +576,7 @@ describe("streamCursor", () => {
 	});
 
 	it("answers a call that carries fields but misses a required one without delivering it", async () => {
-		setCursorToolSource(() => [{
+		setGrokBuildToolSource(() => [{
 			name: "grep",
 			description: "Search file contents",
 			inputSchema: { type: "object", properties: { pattern: { type: "string" }, path: { type: "string" } }, required: ["pattern"] },
@@ -598,7 +598,7 @@ describe("streamCursor", () => {
 		});
 		finishedAgent(send);
 
-		const message = await streamCursor(model, transcript([
+		const message = await streamGrokBuild(model, transcript([
 			{ role: "user", content: "search", timestamp: 1 },
 		]), { apiKey: "test-key" }).result();
 
@@ -612,7 +612,7 @@ describe("streamCursor", () => {
 	});
 
 	it("keeps a parked call answering a redelivery that arrives with empty arguments", async () => {
-		setCursorToolSource(() => [{
+		setGrokBuildToolSource(() => [{
 			name: "grep",
 			description: "Search file contents",
 			inputSchema: { type: "object", properties: { pattern: { type: "string" } }, required: ["pattern"] },
@@ -630,7 +630,7 @@ describe("streamCursor", () => {
 		});
 		finishedAgent(send);
 
-		const message = await streamCursor(model, transcript([
+		const message = await streamGrokBuild(model, transcript([
 			{ role: "user", content: "search", timestamp: 1 },
 		]), { apiKey: "test-key" }).result();
 
@@ -640,7 +640,7 @@ describe("streamCursor", () => {
 	});
 
 	it("delivers a valid sibling call without waiting out the stall when its sibling is rejected", async () => {
-		setCursorToolSource(() => [{
+		setGrokBuildToolSource(() => [{
 			name: "grep",
 			description: "Search file contents",
 			inputSchema: { type: "object", properties: { pattern: { type: "string" } }, required: ["pattern"] },
@@ -660,7 +660,7 @@ describe("streamCursor", () => {
 		finishedAgent(send);
 
 		const startedAt = Date.now();
-		const message = await streamCursor(model, transcript([
+		const message = await streamGrokBuild(model, transcript([
 			{ role: "user", content: "search", timestamp: 1 },
 		]), { apiKey: "test-key" }).result();
 
@@ -671,7 +671,7 @@ describe("streamCursor", () => {
 	});
 
 	it("delivers a valid sibling when the announced count arrives before the calls start", async () => {
-		setCursorToolSource(() => [{
+		setGrokBuildToolSource(() => [{
 			name: "grep",
 			description: "Search file contents",
 			inputSchema: { type: "object", properties: { pattern: { type: "string" } }, required: ["pattern"] },
@@ -691,7 +691,7 @@ describe("streamCursor", () => {
 		finishedAgent(send);
 
 		const startedAt = Date.now();
-		const message = await streamCursor(model, transcript([
+		const message = await streamGrokBuild(model, transcript([
 			{ role: "user", content: "search", timestamp: 1 },
 		]), { apiKey: "test-key" }).result();
 
@@ -701,7 +701,7 @@ describe("streamCursor", () => {
 	});
 
 	it("keeps a sentence whole when tool calls start before its text arrives", async () => {
-		setCursorToolSource(() => [{ name: "echo", description: "Echo a label" }]);
+		setGrokBuildToolSource(() => [{ name: "echo", description: "Echo a label" }]);
 		const send = vi.fn(async (_text: string, options: {
 			onDelta?: (event: { update: { type: string; text?: string; callCount?: number } }) => void;
 			local?: { customTools?: { echo?: { execute: (args: { label: string }, context: { toolCallId: string }) => Promise<unknown> } } };
@@ -725,7 +725,7 @@ describe("streamCursor", () => {
 		});
 		finishedAgent(send);
 
-		const called = await streamCursor(model, transcript([
+		const called = await streamGrokBuild(model, transcript([
 			{ role: "user", content: "update the pin", timestamp: 1 },
 		]), { apiKey: "test-key" }).result();
 
@@ -738,7 +738,7 @@ describe("streamCursor", () => {
 	});
 
 	it("keeps the rest of a sentence on its tool message when that text arrives on the next turn", async () => {
-		setCursorToolSource(() => [{ name: "echo", description: "Echo a label" }]);
+		setGrokBuildToolSource(() => [{ name: "echo", description: "Echo a label" }]);
 		const steer = vi.fn(async () => "complete_delivered" as const);
 		const send = vi.fn(async (_text: string, options: {
 			onDelta?: (event: { update: { type: string; text?: string; callCount?: number; stepId?: number } }) => void;
@@ -764,7 +764,7 @@ describe("streamCursor", () => {
 		});
 		finishedAgent(send);
 
-		const called = await streamCursor(model, transcript([
+		const called = await streamGrokBuild(model, transcript([
 			{ role: "user", content: "run the old provider", timestamp: 1 },
 		]), { apiKey: "test-key" }).result();
 
@@ -774,13 +774,13 @@ describe("streamCursor", () => {
 			{ type: "toolCall", id: "call-1", name: "echo", arguments: { label: "run" } },
 		]);
 
-		const steered = await streamCursor(model, transcript([
+		const steered = await streamGrokBuild(model, transcript([
 			{ role: "user", content: "run the old provider", timestamp: 1 },
 			{
 				role: "assistant",
 				content: called.content,
-				api: "cursor-sdk",
-				provider: "cursor",
+				api: "grok-build-sdk",
+				provider: "grok-build",
 				model: model.id,
 				usage: called.usage,
 				stopReason: "toolUse",
@@ -803,7 +803,7 @@ describe("streamCursor", () => {
 	});
 
 	it("holds a torn text tail off the tool message and prepends it to the next one", async () => {
-		setCursorToolSource(() => [{ name: "echo", description: "Echo a label" }]);
+		setGrokBuildToolSource(() => [{ name: "echo", description: "Echo a label" }]);
 		const send = vi.fn(async (_text: string, options: {
 			onDelta?: (event: { update: { type: string; text?: string; callCount?: number; stepId?: number } }) => void;
 			local?: { customTools?: { echo?: { execute: (args: { label: string }, context: { toolCallId: string }) => Promise<unknown> } } };
@@ -824,7 +824,7 @@ describe("streamCursor", () => {
 		});
 		finishedAgent(send);
 
-		const called = await streamCursor(model, transcript([
+		const called = await streamGrokBuild(model, transcript([
 			{ role: "user", content: "collect the causes", timestamp: 1 },
 		]), { apiKey: "test-key" }).result();
 
@@ -834,13 +834,13 @@ describe("streamCursor", () => {
 			{ type: "toolCall", id: "call-1", name: "echo", arguments: { label: "run" } },
 		]);
 
-		const continued = await streamCursor(model, transcript([
+		const continued = await streamGrokBuild(model, transcript([
 			{ role: "user", content: "collect the causes", timestamp: 1 },
 			{
 				role: "assistant",
 				content: called.content,
-				api: "cursor-sdk",
-				provider: "cursor",
+				api: "grok-build-sdk",
+				provider: "grok-build",
 				model: model.id,
 				usage: called.usage,
 				stopReason: "toolUse",
@@ -861,7 +861,7 @@ describe("streamCursor", () => {
 	});
 
 	it("holds a torn thinking tail off the tool message and prepends it to the next one", async () => {
-		setCursorToolSource(() => [{ name: "echo", description: "Echo a label" }]);
+		setGrokBuildToolSource(() => [{ name: "echo", description: "Echo a label" }]);
 		const send = vi.fn(async (_text: string, options: {
 			onDelta?: (event: { update: { type: string; text?: string; callCount?: number; stepId?: number } }) => void;
 			local?: { customTools?: { echo?: { execute: (args: { label: string }, context: { toolCallId: string }) => Promise<unknown> } } };
@@ -882,7 +882,7 @@ describe("streamCursor", () => {
 		});
 		finishedAgent(send);
 
-		const called = await streamCursor(model, transcript([
+		const called = await streamGrokBuild(model, transcript([
 			{ role: "user", content: "collect the causes", timestamp: 1 },
 		]), { apiKey: "test-key" }).result();
 
@@ -892,13 +892,13 @@ describe("streamCursor", () => {
 			{ type: "toolCall", id: "call-1", name: "echo", arguments: { label: "run" } },
 		]);
 
-		const continued = await streamCursor(model, transcript([
+		const continued = await streamGrokBuild(model, transcript([
 			{ role: "user", content: "collect the causes", timestamp: 1 },
 			{
 				role: "assistant",
 				content: called.content,
-				api: "cursor-sdk",
-				provider: "cursor",
+				api: "grok-build-sdk",
+				provider: "grok-build",
 				model: model.id,
 				usage: called.usage,
 				stopReason: "toolUse",
@@ -919,7 +919,7 @@ describe("streamCursor", () => {
 	});
 
 	it("leaves a sentence-final text tail on the tool message", async () => {
-		setCursorToolSource(() => [{ name: "echo", description: "Echo a label" }]);
+		setGrokBuildToolSource(() => [{ name: "echo", description: "Echo a label" }]);
 		const send = vi.fn(async (_text: string, options: {
 			onDelta?: (event: { update: { type: string; text?: string; callCount?: number; stepId?: number } }) => void;
 			local?: { customTools?: { echo?: { execute: (args: { label: string }, context: { toolCallId: string }) => Promise<unknown> } } };
@@ -937,7 +937,7 @@ describe("streamCursor", () => {
 		});
 		finishedAgent(send);
 
-		const called = await streamCursor(model, transcript([
+		const called = await streamGrokBuild(model, transcript([
 			{ role: "user", content: "collect the causes", timestamp: 1 },
 		]), { apiKey: "test-key" }).result();
 
@@ -949,7 +949,7 @@ describe("streamCursor", () => {
 	});
 
 	it("leaves an over-long torn tail on the tool message", async () => {
-		setCursorToolSource(() => [{ name: "echo", description: "Echo a label" }]);
+		setGrokBuildToolSource(() => [{ name: "echo", description: "Echo a label" }]);
 		const fragment = `Next ${"x".repeat(2100)}`;
 		const send = vi.fn(async (_text: string, options: {
 			onDelta?: (event: { update: { type: string; text?: string; callCount?: number; stepId?: number } }) => void;
@@ -968,7 +968,7 @@ describe("streamCursor", () => {
 		});
 		finishedAgent(send);
 
-		const called = await streamCursor(model, transcript([
+		const called = await streamGrokBuild(model, transcript([
 			{ role: "user", content: "collect the causes", timestamp: 1 },
 		]), { apiKey: "test-key" }).result();
 
@@ -980,7 +980,7 @@ describe("streamCursor", () => {
 	});
 
 	it("delivers the parked tool call when the announced count is never met", async () => {
-		setCursorToolSource(() => [{ name: "read", description: "Read file contents" }]);
+		setGrokBuildToolSource(() => [{ name: "read", description: "Read file contents" }]);
 		let toolResult: Promise<unknown> | undefined;
 		const send = vi.fn(async (_text: string, options: {
 			onDelta?: (event: { update: { type: string; callCount?: number } }) => void;
@@ -1000,7 +1000,7 @@ describe("streamCursor", () => {
 		});
 		finishedAgent(send);
 
-		const pending = streamCursor(model, transcript([
+		const pending = streamGrokBuild(model, transcript([
 			{ role: "user", content: "read the notes", timestamp: 1 },
 		]), { apiKey: "test-key", timeoutMs: 30_000 }).result();
 		const called = await Promise.race([
@@ -1020,7 +1020,7 @@ describe("streamCursor", () => {
 	});
 
 	it("settles a tool call that arrives after its step was delivered", async () => {
-		setCursorToolSource(() => [{ name: "read", description: "Read file contents" }]);
+		setGrokBuildToolSource(() => [{ name: "read", description: "Read file contents" }]);
 		let late: Promise<unknown> | undefined;
 		const send = vi.fn(async (_text: string, options: {
 			onDelta?: (event: { update: { type: string; callCount?: number } }) => void;
@@ -1043,7 +1043,7 @@ describe("streamCursor", () => {
 		});
 		finishedAgent(send);
 
-		const called = await streamCursor(model, transcript([
+		const called = await streamGrokBuild(model, transcript([
 			{ role: "user", content: "read the notes", timestamp: 1 },
 		]), { apiKey: "test-key" }).result();
 		expect(called.stopReason).toBe("toolUse");
@@ -1059,13 +1059,13 @@ describe("streamCursor", () => {
 			new Promise<"still-parked">((resolve) => setTimeout(() => resolve("still-parked"), 800)),
 		]);
 		expect(settled).toEqual({
-			content: [{ type: "text", text: "Cursor tool call arrived after its step was delivered." }],
+			content: [{ type: "text", text: "Grok Build tool call arrived after its step was delivered." }],
 			isError: true,
 		});
 	});
 
 	it("delivers a tool call that arrives before the model step completes", async () => {
-		setCursorToolSource(() => [{ name: "read", description: "Read file contents" }]);
+		setGrokBuildToolSource(() => [{ name: "read", description: "Read file contents" }]);
 		let second: Promise<unknown> | undefined;
 		const send = vi.fn(async (_text: string, options: {
 			onDelta?: (event: { update: { type: string; callCount?: number; stepId?: number; stepDurationMs?: number } }) => void;
@@ -1090,7 +1090,7 @@ describe("streamCursor", () => {
 		});
 		finishedAgent(send);
 
-		const called = await streamCursor(model, transcript([
+		const called = await streamGrokBuild(model, transcript([
 			{ role: "user", content: "read the notes", timestamp: 1 },
 		]), { apiKey: "test-key" }).result();
 		expect(called.stopReason).toBe("toolUse");
@@ -1115,7 +1115,7 @@ describe("streamCursor", () => {
 	});
 
 	it("delivers the announced tool calls while the model step stays open", async () => {
-		setCursorToolSource(() => [{ name: "read", description: "Read file contents" }]);
+		setGrokBuildToolSource(() => [{ name: "read", description: "Read file contents" }]);
 		const send = vi.fn(async (_text: string, options: {
 			onDelta?: (event: { update: { type: string; callCount?: number; stepId?: number } }) => void;
 			local?: { customTools?: { read?: { execute: (args: { path: string }, context: { toolCallId: string }) => Promise<unknown> } } };
@@ -1137,7 +1137,7 @@ describe("streamCursor", () => {
 		finishedAgent(send);
 
 		const outcome = await Promise.race([
-			streamCursor(model, transcript([
+			streamGrokBuild(model, transcript([
 				{ role: "user", content: "read the notes", timestamp: 1 },
 			]), { apiKey: "test-key" }).result().then((message) => ({ kind: "done" as const, message })),
 			new Promise<{ kind: "working" }>((resolve) => setTimeout(() => resolve({ kind: "working" }), 500)),
@@ -1160,7 +1160,7 @@ describe("streamCursor", () => {
 	});
 
 	it("delivers an announced set when the model step opens after the calls park", async () => {
-		setCursorToolSource(() => [{ name: "read", description: "Read file contents" }]);
+		setGrokBuildToolSource(() => [{ name: "read", description: "Read file contents" }]);
 		const send = vi.fn(async (_text: string, options: {
 			onDelta?: (event: { update: { type: string; callCount?: number; stepId?: number } }) => void;
 			local?: { customTools?: { read?: { execute: (args: { path: string }, context: { toolCallId: string }) => Promise<unknown> } } };
@@ -1181,7 +1181,7 @@ describe("streamCursor", () => {
 		finishedAgent(send);
 
 		const outcome = await Promise.race([
-			streamCursor(model, transcript([
+			streamGrokBuild(model, transcript([
 				{ role: "user", content: "read the notes", timestamp: 1 },
 			]), { apiKey: "test-key" }).result().then((message) => ({ kind: "done" as const, message })),
 			new Promise<{ kind: "working" }>((resolve) => setTimeout(() => resolve({ kind: "working" }), 500)),
@@ -1198,7 +1198,7 @@ describe("streamCursor", () => {
 	});
 
 	it("keeps a short tool set parked while the model step stays open", async () => {
-		setCursorToolSource(() => [{ name: "read", description: "Read file contents" }]);
+		setGrokBuildToolSource(() => [{ name: "read", description: "Read file contents" }]);
 		const send = vi.fn(async (_text: string, options: {
 			onDelta?: (event: { update: { type: string; callCount?: number; stepId?: number } }) => void;
 			local?: { customTools?: { read?: { execute: (args: { path: string }, context: { toolCallId: string }) => Promise<unknown> } } };
@@ -1219,7 +1219,7 @@ describe("streamCursor", () => {
 		finishedAgent(send);
 
 		const outcome = await Promise.race([
-			streamCursor(model, transcript([
+			streamGrokBuild(model, transcript([
 				{ role: "user", content: "read the notes", timestamp: 1 },
 			]), { apiKey: "test-key" }).result().then(() => ({ kind: "done" as const })),
 			new Promise<{ kind: "working" }>((resolve) => setTimeout(() => resolve({ kind: "working" }), 300)),
@@ -1228,7 +1228,7 @@ describe("streamCursor", () => {
 	});
 
 	it("delivers the parked call when the open step's other listed call never starts", async () => {
-		setCursorToolSource(() => [{ name: "read", description: "Read file contents" }]);
+		setGrokBuildToolSource(() => [{ name: "read", description: "Read file contents" }]);
 		const send = vi.fn(async (_text: string, options: {
 			onDelta?: (event: { update: { type: string; callCount?: number; stepId?: number } }) => void;
 			local?: { customTools?: { read?: { execute: (args: { path: string }, context: { toolCallId: string }) => Promise<unknown> } } };
@@ -1250,7 +1250,7 @@ describe("streamCursor", () => {
 
 		let giveUp: ReturnType<typeof setTimeout> | undefined;
 		const outcome = await Promise.race([
-			streamCursor(model, transcript([
+			streamGrokBuild(model, transcript([
 				{ role: "user", content: "read the notes", timestamp: 1 },
 			]), { apiKey: "test-key" }).result().then((message) => ({ kind: "done" as const, message })),
 			new Promise<{ kind: "working" }>((resolve) => {
@@ -1271,7 +1271,7 @@ describe("streamCursor", () => {
 	}, 12_000);
 
 	it("keeps a call that starts a few seconds into the open step on that message", async () => {
-		setCursorToolSource(() => [{ name: "read", description: "Read file contents" }]);
+		setGrokBuildToolSource(() => [{ name: "read", description: "Read file contents" }]);
 		const send = vi.fn(async (_text: string, options: {
 			onDelta?: (event: { update: { type: string; callCount?: number; stepId?: number } }) => void;
 			local?: { customTools?: { read?: { execute: (args: { path: string }, context: { toolCallId: string }) => Promise<unknown> } } };
@@ -1294,7 +1294,7 @@ describe("streamCursor", () => {
 		});
 		finishedAgent(send);
 
-		const called = await streamCursor(model, transcript([
+		const called = await streamGrokBuild(model, transcript([
 			{ role: "user", content: "read the notes", timestamp: 1 },
 		]), { apiKey: "test-key" }).result();
 		expect(called.stopReason).toBe("toolUse");
@@ -1313,7 +1313,7 @@ describe("streamCursor", () => {
 	}, 10_000);
 
 	it("rejects a tool call that arrives after the model step completed", async () => {
-		setCursorToolSource(() => [{ name: "read", description: "Read file contents" }]);
+		setGrokBuildToolSource(() => [{ name: "read", description: "Read file contents" }]);
 		let late: Promise<unknown> | undefined;
 		const send = vi.fn(async (_text: string, options: {
 			onDelta?: (event: { update: { type: string; callCount?: number; stepId?: number; stepDurationMs?: number } }) => void;
@@ -1338,7 +1338,7 @@ describe("streamCursor", () => {
 		});
 		finishedAgent(send);
 
-		const called = await streamCursor(model, transcript([
+		const called = await streamGrokBuild(model, transcript([
 			{ role: "user", content: "read the notes", timestamp: 1 },
 		]), { apiKey: "test-key" }).result();
 		expect(called.content).toContainEqual({
@@ -1363,13 +1363,13 @@ describe("streamCursor", () => {
 			new Promise<"still-parked">((resolve) => setTimeout(() => resolve("still-parked"), 400)),
 		]);
 		expect(settled).toEqual({
-			content: [{ type: "text", text: "Cursor tool call arrived after its step was delivered." }],
+			content: [{ type: "text", text: "Grok Build tool call arrived after its step was delivered." }],
 			isError: true,
 		});
 	});
 
 	it("sends a user message that arrives with a parked tool result", async () => {
-		setCursorToolSource(() => [{ name: "read", description: "Read file contents" }]);
+		setGrokBuildToolSource(() => [{ name: "read", description: "Read file contents" }]);
 		let toolResult: Promise<unknown> | undefined;
 		const send = vi.fn(async (_text: string, options: {
 			local?: { customTools?: { read?: { execute: (args: { path: string }, context: { toolCallId: string }) => Promise<unknown> } } };
@@ -1393,19 +1393,19 @@ describe("streamCursor", () => {
 		});
 		finishedAgent(send);
 
-		const called = await streamCursor(model, transcript([
+		const called = await streamGrokBuild(model, transcript([
 			{ role: "user", content: "read the notes", timestamp: 1 },
 		]), { apiKey: "test-key" }).result();
 		expect(called.stopReason).toBe("toolUse");
 		await new Promise((resolve) => setTimeout(resolve, 0));
 
-		const steered = await streamCursor(model, transcript([
+		const steered = await streamGrokBuild(model, transcript([
 			{ role: "user", content: "read the notes", timestamp: 1 },
 			{
 				role: "assistant",
 				content: [{ type: "toolCall", id: "call-steer", name: "read", arguments: { path: "README.org" } }],
-				api: "cursor-sdk",
-				provider: "cursor",
+				api: "grok-build-sdk",
+				provider: "grok-build",
 				model: model.id,
 				usage: called.usage,
 				stopReason: "toolUse",
@@ -1431,7 +1431,7 @@ describe("streamCursor", () => {
 	});
 
 	it("steers a user message into the parked run", async () => {
-		setCursorToolSource(() => [{ name: "read", description: "Read file contents" }]);
+		setGrokBuildToolSource(() => [{ name: "read", description: "Read file contents" }]);
 		let toolResult: Promise<unknown> | undefined;
 		const steer = vi.fn(async () => "complete_delivered" as const);
 		const send = vi.fn(async (_text: string, options: {
@@ -1451,19 +1451,19 @@ describe("streamCursor", () => {
 		});
 		finishedAgent(send);
 
-		const called = await streamCursor(model, transcript([
+		const called = await streamGrokBuild(model, transcript([
 			{ role: "user", content: "read the notes", timestamp: 1 },
 		]), { apiKey: "test-key" }).result();
 		expect(called.stopReason).toBe("toolUse");
 		await new Promise((resolve) => setTimeout(resolve, 0));
 
-		const steered = await streamCursor(model, transcript([
+		const steered = await streamGrokBuild(model, transcript([
 			{ role: "user", content: "read the notes", timestamp: 1 },
 			{
 				role: "assistant",
 				content: [{ type: "toolCall", id: "call-steer", name: "read", arguments: { path: "README.org" } }],
-				api: "cursor-sdk",
-				provider: "cursor",
+				api: "grok-build-sdk",
+				provider: "grok-build",
 				model: model.id,
 				usage: called.usage,
 				stopReason: "toolUse",
@@ -1489,7 +1489,7 @@ describe("streamCursor", () => {
 	});
 
 	it("finishes a steered turn when steer waits for the parked tool", async () => {
-		setCursorToolSource(() => [{ name: "read", description: "Read file contents" }]);
+		setGrokBuildToolSource(() => [{ name: "read", description: "Read file contents" }]);
 		let toolResult: Promise<unknown> | undefined;
 		const steer = vi.fn(async () => {
 			await toolResult;
@@ -1512,20 +1512,20 @@ describe("streamCursor", () => {
 		});
 		finishedAgent(send);
 
-		const called = await streamCursor(model, transcript([
+		const called = await streamGrokBuild(model, transcript([
 			{ role: "user", content: "read the notes", timestamp: 1 },
 		]), { apiKey: "test-key" }).result();
 		expect(called.stopReason).toBe("toolUse");
 		await new Promise((resolve) => setTimeout(resolve, 0));
 
 		const outcome = await Promise.race([
-			streamCursor(model, transcript([
+			streamGrokBuild(model, transcript([
 				{ role: "user", content: "read the notes", timestamp: 1 },
 				{
 					role: "assistant",
 					content: [{ type: "toolCall", id: "call-steer", name: "read", arguments: { path: "README.org" } }],
-					api: "cursor-sdk",
-					provider: "cursor",
+					api: "grok-build-sdk",
+					provider: "grok-build",
 					model: model.id,
 					usage: called.usage,
 					stopReason: "toolUse",
@@ -1554,7 +1554,7 @@ describe("streamCursor", () => {
 	});
 
 	it("continues from a tool result when that tool call is requested again", async () => {
-		setCursorToolSource(() => [{ name: "read", description: "Read file contents" }]);
+		setGrokBuildToolSource(() => [{ name: "read", description: "Read file contents" }]);
 		let execute: ((args: { path: string }, context: { toolCallId: string }) => Promise<unknown>) | undefined;
 		let first: Promise<unknown> | undefined;
 		let rejected = false;
@@ -1584,7 +1584,7 @@ describe("streamCursor", () => {
 		});
 		finishedAgent(send);
 
-		const called = await streamCursor(model, transcript([
+		const called = await streamGrokBuild(model, transcript([
 			{ role: "user", content: "read the notes", timestamp: 1 },
 		]), { apiKey: "test-key" }).result();
 		expect(called.stopReason).toBe("toolUse");
@@ -1601,13 +1601,13 @@ describe("streamCursor", () => {
 		await new Promise((resolve) => setTimeout(resolve, 0));
 		expect(rejected).toBe(false);
 
-		const continued = await streamCursor(model, transcript([
+		const continued = await streamGrokBuild(model, transcript([
 			{ role: "user", content: "read the notes", timestamp: 1 },
 			{
 				role: "assistant",
 				content: [{ type: "toolCall", id: "call-1", name: "read", arguments: { path: "README.org" } }],
-				api: "cursor-sdk",
-				provider: "cursor",
+				api: "grok-build-sdk",
+				provider: "grok-build",
 				model: model.id,
 				usage: called.usage,
 				stopReason: "toolUse",
@@ -1628,8 +1628,8 @@ describe("streamCursor", () => {
 		expect(continued.content).toEqual([{ type: "text", text: "saw notes body" }]);
 	});
 
-	it("renames Cursor file_path to Pi path", async () => {
-		setCursorToolSource(() => [{ name: "read", description: "Read file contents" }]);
+	it("renames Grok Build file_path to Pi path", async () => {
+		setGrokBuildToolSource(() => [{ name: "read", description: "Read file contents" }]);
 		const send = vi.fn(async (_text: string, options: {
 			local?: { customTools?: { read?: { execute: (args: { file_path: string }, context: { toolCallId: string }) => Promise<unknown> } } };
 		}) => {
@@ -1643,7 +1643,7 @@ describe("streamCursor", () => {
 		});
 		finishedAgent(send);
 
-		const called = await streamCursor(model, transcript([
+		const called = await streamGrokBuild(model, transcript([
 			{ role: "user", content: "read the docs", timestamp: 1 },
 		]), { apiKey: "test-key" }).result();
 
@@ -1656,8 +1656,8 @@ describe("streamCursor", () => {
 		});
 	});
 
-	it("renames Cursor write contents to Pi content", async () => {
-		setCursorToolSource(() => [{ name: "write", description: "Create or overwrite files" }]);
+	it("renames Grok Build write contents to Pi content", async () => {
+		setGrokBuildToolSource(() => [{ name: "write", description: "Create or overwrite files" }]);
 		const send = vi.fn(async (_text: string, options: {
 			local?: { customTools?: { write?: { execute: (args: { path: string; contents: string }, context: { toolCallId: string }) => Promise<unknown> } } };
 		}) => {
@@ -1671,7 +1671,7 @@ describe("streamCursor", () => {
 		});
 		finishedAgent(send);
 
-		const called = await streamCursor(model, transcript([
+		const called = await streamGrokBuild(model, transcript([
 			{ role: "user", content: "write the notes", timestamp: 1 },
 		]), { apiKey: "test-key" }).result();
 
@@ -1684,8 +1684,8 @@ describe("streamCursor", () => {
 		});
 	});
 
-	it("keeps Pi write content when Cursor also sends contents", async () => {
-		setCursorToolSource(() => [{ name: "write", description: "Create or overwrite files" }]);
+	it("keeps Pi write content when Grok Build also sends contents", async () => {
+		setGrokBuildToolSource(() => [{ name: "write", description: "Create or overwrite files" }]);
 		const send = vi.fn(async (_text: string, options: {
 			local?: { customTools?: { write?: { execute: (args: { path: string; content: string; contents: string }, context: { toolCallId: string }) => Promise<unknown> } } };
 		}) => {
@@ -1699,7 +1699,7 @@ describe("streamCursor", () => {
 		});
 		finishedAgent(send);
 
-		const called = await streamCursor(model, transcript([
+		const called = await streamGrokBuild(model, transcript([
 			{ role: "user", content: "write the notes", timestamp: 1 },
 		]), { apiKey: "test-key" }).result();
 
@@ -1713,7 +1713,7 @@ describe("streamCursor", () => {
 	});
 
 	it("lifts a per-hunk edit path to the top level", async () => {
-		setCursorToolSource(() => [{ name: "edit", description: "Edit files" }]);
+		setGrokBuildToolSource(() => [{ name: "edit", description: "Edit files" }]);
 		const send = vi.fn(async (_text: string, options: {
 			local?: { customTools?: { edit?: { execute: (args: { edits: { path: string; oldText: string; newText: string }[] }, context: { toolCallId: string }) => Promise<unknown> } } };
 		}) => {
@@ -1729,7 +1729,7 @@ describe("streamCursor", () => {
 		});
 		finishedAgent(send);
 
-		const called = await streamCursor(model, transcript([
+		const called = await streamGrokBuild(model, transcript([
 			{ role: "user", content: "edit the session", timestamp: 1 },
 		]), { apiKey: "test-key" }).result();
 
@@ -1746,7 +1746,7 @@ describe("streamCursor", () => {
 	});
 
 	it("delivers one edit per file when hunks name different paths", async () => {
-		setCursorToolSource(() => [{ name: "edit", description: "Edit files" }]);
+		setGrokBuildToolSource(() => [{ name: "edit", description: "Edit files" }]);
 		let toolResult: Promise<unknown> | undefined;
 		const send = vi.fn(async (_text: string, options: {
 			local?: { customTools?: { edit?: { execute: (args: { edits: { path: string; oldText: string; newText: string }[] }, context: { toolCallId: string }) => Promise<unknown> } } };
@@ -1770,7 +1770,7 @@ describe("streamCursor", () => {
 		});
 		finishedAgent(send);
 
-		const called = await streamCursor(model, transcript([
+		const called = await streamGrokBuild(model, transcript([
 			{ role: "user", content: "edit both files", timestamp: 1 },
 		]), { apiKey: "test-key" }).result();
 
@@ -1800,13 +1800,13 @@ describe("streamCursor", () => {
 			},
 		]);
 
-		const answered = await streamCursor(model, transcript([
+		const answered = await streamGrokBuild(model, transcript([
 			{ role: "user", content: "edit both files", timestamp: 1 },
 			{
 				role: "assistant",
 				content: calls,
-				api: "cursor-sdk",
-				provider: "cursor",
+				api: "grok-build-sdk",
+				provider: "grok-build",
 				model: model.id,
 				usage: called.usage,
 				stopReason: "toolUse",
@@ -1838,7 +1838,7 @@ describe("streamCursor", () => {
 	});
 
 	it("rejects the parked tool and stops the run when Pi aborts", async () => {
-		setCursorToolSource(() => [{ name: "read", description: "Read file contents" }]);
+		setGrokBuildToolSource(() => [{ name: "read", description: "Read file contents" }]);
 		const controller = new AbortController();
 		let toolResult: Promise<unknown> | undefined;
 		const send = vi.fn(async (_text: string, options: {
@@ -1857,20 +1857,20 @@ describe("streamCursor", () => {
 		});
 		finishedAgent(send);
 
-		const called = await streamCursor(model, transcript([
+		const called = await streamGrokBuild(model, transcript([
 			{ role: "user", content: "read the log", timestamp: 1 },
 		]), { apiKey: "test-key", signal: controller.signal }).result();
 		expect(called.stopReason).toBe("toolUse");
 		controller.abort();
 		await expect(toolResult).rejects.toThrow("Operation aborted");
 
-		const stopped = await streamCursor(model, transcript([
+		const stopped = await streamGrokBuild(model, transcript([
 			{ role: "user", content: "read the log", timestamp: 1 },
 			{
 				role: "assistant",
 				content: [{ type: "toolCall", id: "call-9", name: "read", arguments: { path: "big.log" } }],
-				api: "cursor-sdk",
-				provider: "cursor",
+				api: "grok-build-sdk",
+				provider: "grok-build",
 				model: model.id,
 				usage: called.usage,
 				stopReason: "toolUse",
@@ -1893,7 +1893,7 @@ describe("streamCursor", () => {
 		const send = vi.fn(async (_text: string, options: {
 			onDelta?: (event: { update: { type: string; text?: string; thinkingDurationMs?: number } }) => void;
 		}) => {
-			options.onDelta?.({ update: { type: "thinking-delta", text: "It did not mention Cursor project rules." } });
+			options.onDelta?.({ update: { type: "thinking-delta", text: "It did not mention Grok Build project rules." } });
 			options.onDelta?.({ update: { type: "thinking-completed", thinkingDurationMs: 12 } });
 			options.onDelta?.({ update: { type: "thinking-delta", text: "The user wants to understand." } });
 			return {
@@ -1903,13 +1903,13 @@ describe("streamCursor", () => {
 		});
 		finishedAgent(send);
 
-		const message = await streamCursor(model, transcript([
+		const message = await streamGrokBuild(model, transcript([
 			{ role: "user", content: "why that sentence", timestamp: 1 },
 		]), { apiKey: "test-key" }).result();
 
 		expect(message.stopReason).toBe("stop");
 		expect(message.content).toEqual([
-			{ type: "thinking", thinking: "It did not mention Cursor project rules." },
+			{ type: "thinking", thinking: "It did not mention Grok Build project rules." },
 			{ type: "thinking", thinking: "The user wants to understand." },
 			{ type: "text", text: "done" },
 		]);
@@ -1919,7 +1919,7 @@ describe("streamCursor", () => {
 		const send = vi.fn(async (_text: string, options: {
 			onDelta?: (event: { update: { type: string; text?: string } }) => void;
 		}) => {
-			options.onDelta?.({ update: { type: "thinking-delta", text: "It did not mention Cursor project rules." } });
+			options.onDelta?.({ update: { type: "thinking-delta", text: "It did not mention Grok Build project rules." } });
 			options.onDelta?.({ update: { type: "thinking-delta", text: " The next clause stays in this segment." } });
 			return {
 				wait: async () => ({ status: "finished" as const, result: "done" }),
@@ -1928,17 +1928,17 @@ describe("streamCursor", () => {
 		});
 		finishedAgent(send);
 
-		const message = await streamCursor(model, transcript([
+		const message = await streamGrokBuild(model, transcript([
 			{ role: "user", content: "why that sentence", timestamp: 1 },
 		]), { apiKey: "test-key" }).result();
 
 		expect(message.content).toEqual([
-			{ type: "thinking", thinking: "It did not mention Cursor project rules. The next clause stays in this segment." },
+			{ type: "thinking", thinking: "It did not mention Grok Build project rules. The next clause stays in this segment." },
 			{ type: "text", text: "done" },
 		]);
 	});
 
-	it("keeps one answer when Cursor regenerates it after the text streamed", async () => {
+	it("keeps one answer when Grok Build regenerates it after the text streamed", async () => {
 		const cancel = vi.fn(async () => undefined);
 		const send = vi.fn(async (_text: string, options: {
 			onDelta?: (event: { update: { type: string; text?: string } }) => void;
@@ -1954,7 +1954,7 @@ describe("streamCursor", () => {
 		});
 		finishedAgent(send);
 
-		const message = await streamCursor(model, transcript([
+		const message = await streamGrokBuild(model, transcript([
 			{ role: "user", content: "answer once", timestamp: 1 },
 		]), { apiKey: "test-key" }).result();
 
@@ -1988,13 +1988,13 @@ describe("streamCursor", () => {
 		});
 		finishedAgent(send);
 
-		const first = await streamCursor(model, transcript([
+		const first = await streamGrokBuild(model, transcript([
 			{ role: "user", content: "answer once", timestamp: 1 },
 		]), { apiKey: "test-key" }).result();
 		expect(first.stopReason).toBe("stop");
 		expect(first.content).toEqual([{ type: "text", text: "draft one" }]);
 
-		const second = await streamCursor(model, transcript([
+		const second = await streamGrokBuild(model, transcript([
 			{ role: "user", content: "answer once", timestamp: 1 },
 			assistant("draft one"),
 			{ role: "user", content: "next turn", timestamp: 2 },
@@ -2005,7 +2005,7 @@ describe("streamCursor", () => {
 	});
 
 	it("keeps thinking after text while a tool set is still announced", async () => {
-		setCursorToolSource(() => [{ name: "echo", description: "Echo a label" }]);
+		setGrokBuildToolSource(() => [{ name: "echo", description: "Echo a label" }]);
 		const send = vi.fn(async (_text: string, options: {
 			onDelta?: (event: { update: { type: string; text?: string; callCount?: number } }) => void;
 			local?: { customTools?: { echo?: { execute: (args: { label: string }, context: { toolCallId: string }) => Promise<unknown> } } };
@@ -2026,7 +2026,7 @@ describe("streamCursor", () => {
 		});
 		finishedAgent(send);
 
-		const message = await streamCursor(model, transcript([
+		const message = await streamGrokBuild(model, transcript([
 			{ role: "user", content: "check it", timestamp: 1 },
 		]), { apiKey: "test-key" }).result();
 
@@ -2038,7 +2038,7 @@ describe("streamCursor", () => {
 		]);
 	});
 
-	it("keeps one answer when Cursor continues the run after the turn ended", async () => {
+	it("keeps one answer when Grok Build continues the run after the turn ended", async () => {
 		const cancel = vi.fn(async () => undefined);
 		const send = vi.fn(async (_text: string, options: {
 			onDelta?: (event: { update: { type: string; text?: string } }) => void;
@@ -2055,7 +2055,7 @@ describe("streamCursor", () => {
 		});
 		finishedAgent(send);
 
-		const message = await streamCursor(model, transcript([
+		const message = await streamGrokBuild(model, transcript([
 			{ role: "user", content: "answer once", timestamp: 1 },
 		]), { apiKey: "test-key" }).result();
 
@@ -2065,7 +2065,7 @@ describe("streamCursor", () => {
 		await vi.waitFor(() => expect(cancel).toHaveBeenCalledTimes(1));
 	});
 
-	it("fails a turn that Cursor restarts after ending it without a reply", async () => {
+	it("fails a turn that Grok Build restarts after ending it without a reply", async () => {
 		const send = vi.fn(async (_text: string, options: {
 			onDelta?: (event: { update: { type: string; text?: string } }) => void;
 		}) => {
@@ -2081,7 +2081,7 @@ describe("streamCursor", () => {
 		});
 		finishedAgent(send);
 
-		const message = await streamCursor(model, transcript([
+		const message = await streamGrokBuild(model, transcript([
 			{ role: "user", content: "answer once", timestamp: 1 },
 		]), { apiKey: "test-key" }).result();
 
@@ -2106,7 +2106,7 @@ describe("streamCursor", () => {
 		});
 		finishedAgent(send);
 
-		const message = await streamCursor(model, transcript([
+		const message = await streamGrokBuild(model, transcript([
 			{ role: "user", content: "explain it", timestamp: 1 },
 		]), { apiKey: "test-key" }).result();
 
@@ -2118,8 +2118,8 @@ describe("streamCursor", () => {
 		]);
 	});
 
-	it("fails a resumed turn when Cursor rewrites without ever streaming a reply", async () => {
-		setCursorToolSource(() => [{ name: "read", description: "Read file contents" }]);
+	it("fails a resumed turn when Grok Build rewrites without ever streaming a reply", async () => {
+		setGrokBuildToolSource(() => [{ name: "read", description: "Read file contents" }]);
 		const cancel = vi.fn(async () => undefined);
 		let execute: ((args: { path: string }, context: { toolCallId: string }) => Promise<unknown>) | undefined;
 		let onDelta: ((event: { update: { type: string; text?: string } }) => void) | undefined;
@@ -2138,7 +2138,7 @@ describe("streamCursor", () => {
 		});
 		finishedAgent(send);
 
-		const called = await streamCursor(model, transcript([
+		const called = await streamGrokBuild(model, transcript([
 			{ role: "user", content: "read the notes", timestamp: 1 },
 		]), { apiKey: "test-key" }).result();
 		expect(called.stopReason).toBe("toolUse");
@@ -2149,13 +2149,13 @@ describe("streamCursor", () => {
 			arguments: { path: "README.org" },
 		}]);
 
-		const resumed = streamCursor(model, transcript([
+		const resumed = streamGrokBuild(model, transcript([
 			{ role: "user", content: "read the notes", timestamp: 1 },
 			{
 				role: "assistant",
 				content: [{ type: "toolCall", id: "call-1", name: "read", arguments: { path: "README.org" } }],
-				api: "cursor-sdk",
-				provider: "cursor",
+				api: "grok-build-sdk",
+				provider: "grok-build",
 				model: model.id,
 				usage: called.usage,
 				stopReason: "toolUse",
@@ -2185,7 +2185,7 @@ describe("streamCursor", () => {
 		expect(settled).toBe("settled");
 		const message = await resumed.result();
 		expect(message.stopReason).toBe("error");
-		expect(message.errorMessage).toBe("Cursor ended its turn without a reply and started rewriting it; the run was cancelled so the session can retry.");
+		expect(message.errorMessage).toBe("Grok Build ended its turn without a reply and started rewriting it; the run was cancelled so the session can retry.");
 		expect(message.content).toEqual([{ type: "thinking", thinking: "I malformed the call. Let me retry." }]);
 		await vi.waitFor(() => expect(cancel).toHaveBeenCalledTimes(1));
 	});
@@ -2207,7 +2207,7 @@ describe("streamCursor", () => {
 		});
 		finishedAgent(send);
 
-		const raced = streamCursor(model, transcript([
+		const raced = streamGrokBuild(model, transcript([
 			{ role: "user", content: "explain it", timestamp: 1 },
 		]), { apiKey: "test-key" });
 		const settled = await Promise.race([
@@ -2223,7 +2223,7 @@ describe("streamCursor", () => {
 
 
 	it("replays on a fresh run instead of resuming one that ended its turn mid-tool", async () => {
-		setCursorToolSource(() => [{
+		setGrokBuildToolSource(() => [{
 			name: "read",
 			description: "Read file contents",
 			inputSchema: { type: "object", properties: { path: { type: "string" } } },
@@ -2260,23 +2260,23 @@ describe("streamCursor", () => {
 				getUsage: noUsage,
 				[Symbol.asyncDispose]: async () => undefined,
 			});
-		const called = await streamCursor(model, transcript([
+		const called = await streamGrokBuild(model, transcript([
 			{ role: "user", content: "read the notes", timestamp: 1 },
 		]), { apiKey: "test-key" }).result();
 		expect(called.stopReason).toBe("toolUse");
 
-		// The sink is closed while the tool runs. Cursor ends the turn and
+		// The sink is closed while the tool runs. Grok Build ends the turn and
 		// restarts it on its own, so two generations now stream together.
 		stormDelta?.({ type: "turn-ended" });
 		stormDelta?.({ type: "step-started" });
 
-		const resumed = streamCursor(model, transcript([
+		const resumed = streamGrokBuild(model, transcript([
 			{ role: "user", content: "read the notes", timestamp: 1 },
 			{
 				role: "assistant",
 				content: [{ type: "toolCall", id: "call-1", name: "read", arguments: { path: "README.org" } }],
-				api: "cursor-sdk",
-				provider: "cursor",
+				api: "grok-build-sdk",
+				provider: "grok-build",
 				model: model.id,
 				usage: called.usage,
 				stopReason: "toolUse",
@@ -2312,14 +2312,14 @@ describe("streamCursor", () => {
 		expect(sdk.create).toHaveBeenCalledTimes(2);
 		expect(String(freshSend.mock.calls[0]?.[0])).toContain("read the notes");
 		await vi.waitFor(() => expect(stormCancel).toHaveBeenCalledTimes(1));
-		await expect(parked).rejects.toThrow("Cursor ended its turn while a tool was running and started rewriting it; the run was cancelled so the session can retry.");
+		await expect(parked).rejects.toThrow("Grok Build ended its turn while a tool was running and started rewriting it; the run was cancelled so the session can retry.");
 	});
 
-	it("writes a turn trace while PI_CURSOR_TURN_TRACE is set", async () => {
+	it("writes a turn trace while PI_GROK_BUILD_TURN_TRACE is set", async () => {
 		const dir = await mkdtemp(join(tmpdir(), "cursor-turn-trace-live-"));
 		const file = join(dir, "trace.jsonl");
-		process.env.PI_CURSOR_TURN_TRACE = "1";
-		process.env.PI_CURSOR_TURN_TRACE_FILE = file;
+		process.env.PI_GROK_BUILD_TURN_TRACE = "1";
+		process.env.PI_GROK_BUILD_TURN_TRACE_FILE = file;
 		try {
 			const send = vi.fn(async (_text: string, options: { onDelta?: (event: { update: { type: string; text?: string } }) => void }) => {
 				options.onDelta?.({ update: { type: "thinking-delta", text: "a" } });
@@ -2330,7 +2330,7 @@ describe("streamCursor", () => {
 				};
 			});
 			finishedAgent(send);
-			const message = await streamCursor(model, transcript([
+			const message = await streamGrokBuild(model, transcript([
 				{ role: "user", content: "hello", timestamp: 1 },
 			]), { apiKey: "test-key" }).result();
 			expect(message.stopReason).toBe("stop");
@@ -2340,8 +2340,8 @@ describe("streamCursor", () => {
 				expect(written.find((line) => line.event === "delta" && line.phase === "end")).toMatchObject({ count: 2 });
 			});
 		} finally {
-			delete process.env.PI_CURSOR_TURN_TRACE;
-			delete process.env.PI_CURSOR_TURN_TRACE_FILE;
+			delete process.env.PI_GROK_BUILD_TURN_TRACE;
+			delete process.env.PI_GROK_BUILD_TURN_TRACE_FILE;
 			await rm(dir, { recursive: true, force: true });
 		}
 	});

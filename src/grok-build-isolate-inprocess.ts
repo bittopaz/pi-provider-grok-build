@@ -9,20 +9,20 @@ import {
 	type Run,
 	type SDKAgent,
 } from "@cursor/sdk";
-import { withMutedSdkOutput } from "./cursor-output.js";
+import { withMutedSdkOutput } from "./grok-build-output.js";
 import {
 	IsolateUnavailableError,
-	type CursorIsolate,
-	type CursorIsolateHost,
-	type CursorIsolateRun,
+	type GrokBuildIsolate,
+	type GrokBuildIsolateHost,
+	type GrokBuildIsolateRun,
 	type IsolateEvent,
 	type SteerOutcome,
-} from "./cursor-isolate.js";
+} from "./grok-build-isolate.js";
 
-export function createInProcessIsolateHost(): CursorIsolateHost {
+export function createInProcessIsolateHost(): GrokBuildIsolateHost {
 	return {
 		acquire: async (init) => {
-			const storeDir = await mkdtemp(join(tmpdir(), "pi-cursor-"));
+			const storeDir = await mkdtemp(join(tmpdir(), "pi-grok-build-"));
 			try {
 				const agent = await withMutedSdkOutput(() => Agent.create({
 					apiKey: init.apiKey,
@@ -44,7 +44,7 @@ export function createInProcessIsolateHost(): CursorIsolateHost {
 	};
 }
 
-function wrapAgent(agent: SDKAgent, storeDir: string): CursorIsolate {
+function wrapAgent(agent: SDKAgent, storeDir: string): GrokBuildIsolate {
 	let death: IsolateUnavailableError | undefined;
 	let disposePromise: Promise<void> | undefined;
 	let resolveExited: (status: { code: number | null; signal: NodeJS.Signals | null }) => void = () => undefined;
@@ -93,8 +93,8 @@ function wrapAgent(agent: SDKAgent, storeDir: string): CursorIsolate {
 	};
 }
 
-function wrapRun(run: Run): CursorIsolateRun {
-	const wrapped: CursorIsolateRun = {
+function wrapRun(run: Run): GrokBuildIsolateRun {
+	const wrapped: GrokBuildIsolateRun = {
 		id: run.id,
 		wait: () => withMutedSdkOutput(() => run.wait()),
 		cancel: async () => {

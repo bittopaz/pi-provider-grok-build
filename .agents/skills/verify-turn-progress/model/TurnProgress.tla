@@ -1,15 +1,15 @@
 ---- MODULE TurnProgress ----
 EXTENDS Integers
-\* One Pi turn in src/cursor-session.ts, checked for a hang on "Working".
+\* One Pi turn in src/grok-build-session.ts, checked for a hang on "Working".
 \*
 \* Each action is one yield point in that file. The names match the code:
 \*   Execute, Retry          customTools execute, scheduleFlush
 \*   List                     applyUpdate "tool-requests-listed", scheduleFlush
 \*   Text                     applyUpdate "text-delta", scheduleFlush
 \*   TimerFire                the FLUSH_QUIET_MS callback in scheduleFlush
-\*   WaitReply, RunFails      startDrive after run.wait, or the runCursorTurn catch
-\*   PiPlain                  runCursorTurn resumes when the tool result has no new user text
-\*   PiSteer                  runCursorTurn with new user text and no image
+\*   WaitReply, RunFails      startDrive after run.wait, or the runGrokBuildTurn catch
+\*   PiPlain                  runGrokBuildTurn resumes when the tool result has no new user text
+\*   PiSteer                  runGrokBuildTurn with new user text and no image
 \*   PiImage                  the same branch when the new user message has an image
 \*   FollowReply, FollowFails the follow-up startDrive
 \*   Abort                    watch, the park abort listener, or signal.aborted
@@ -170,7 +170,7 @@ WaitReply ==
   /\ follow' = "none"
   /\ ResetStep
 
-\* runCursorTurn's catch, or startDrive seeing a failed run. Optional. The runtime is not required to fail.
+\* runGrokBuildTurn's catch, or startDrive seeing a failed run. Optional. The runtime is not required to fail.
 RunFails ==
   /\ status = "working"
   /\ status' = "done"
@@ -179,7 +179,7 @@ RunFails ==
   /\ ResetStep
 
 \* The next provider call brings the tool result and no new user text.
-\* runCursorTurn resolves the park and resumeParked opens the sink. The drive already waiting closes it.
+\* runGrokBuildTurn resolves the park and resumeParked opens the sink. The drive already waiting closes it.
 PiPlain ==
   /\ status = "parked"
   /\ follow = "none"

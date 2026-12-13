@@ -1,6 +1,6 @@
 ---
 name: whole-message
-description: "Prove that text arriving after a Cursor tool list stays on that tool message, and is not written at the start of the next reply. Use when editing scheduleFlush, held text, or the text-delta path in src/cursor-session.ts."
+description: "Prove that text arriving after a Grok Build tool list stays on that tool message, and is not written at the start of the next reply. Use when editing scheduleFlush, held text, or the text-delta path in src/grok-build-session.ts."
 ---
 
 # Whole message
@@ -9,11 +9,11 @@ One assistant sentence stays on one message. Text that arrives after the tool ca
 
 The harm is the one that showed up in the session. The reply ended at "until a tool turn sticks", and the next reply opened with ", then put the fix back and run the same turn again."
 
-The check is a TLA+ model of that handoff in `src/cursor-session.ts`, run with TLC 1.7.4. A test that sends both halves of the sentence in one synchronous callback does not reach it. The model covers the next text callback, the slot where a microtask can run before that callback, and the quiet-timer close.
+The check is a TLA+ model of that handoff in `src/grok-build-session.ts`, run with TLC 1.7.4. A test that sends both halves of the sentence in one synchronous callback does not reach it. The model covers the next text callback, the slot where a microtask can run before that callback, and the quiet-timer close.
 
 ## When a change touches this
 
-Run the check when a change edits any of these in `src/cursor-session.ts`:
+Run the check when a change edits any of these in `src/grok-build-session.ts`:
 
 - `scheduleFlush`
 - the `text-delta` arm of `applyUpdate`
@@ -31,7 +31,7 @@ From the repo root, with Java 11 or later on `PATH`, or `JAVA` set to that binar
 
 The command downloads TLC 1.7.4 once, checks the jar's sha256, and refuses a different jar. It then does three things:
 
-1. `contract.mjs` reads `src/cursor-session.ts` and checks that the model still describes it.
+1. `contract.mjs` reads `src/grok-build-session.ts` and checks that the model still describes it.
 2. `model/WholeMessage.cfg` must pass. `ImmediateFlush` is false, matching the quiet timer.
 3. `model/WholeMessageBroken.cfg` must fail. That is `queueMicrotask` closing the message before the next text callback.
 
@@ -41,7 +41,7 @@ Read every TLC result with `/statechart`. Give it `model/WholeMessage.tla`, the 
 
 ## What a failure means
 
-Replay the trace against `src/cursor-session.ts` before changing either the code or the model.
+Replay the trace against `src/grok-build-session.ts` before changing either the code or the model.
 
 - The contract names `no-microtask` or `quiet`, and the broken config fails. `scheduleFlush` closes the message before `FLUSH_QUIET_MS`. That is a bug. Do not weaken the property or the model to hide it, and do not change product code unless the user asks.
 - The contract names `rearm`. A `text-delta` no longer calls `scheduleFlush`, so a later delta does not push the quiet gap out. Read `applyUpdate`. If the sentence can now miss the tool message, treat it as a bug and say so.

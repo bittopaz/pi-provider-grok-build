@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import type { Model } from "@earendil-works/pi-ai";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { model, transcript } from "../../../test/cursor-stream-harness.js";
+import { model, transcript } from "../../../test/grok-build-stream-harness.js";
 
 const sdk = vi.hoisted(() => ({
 	create: vi.fn(),
@@ -19,8 +19,8 @@ vi.mock("@cursor/sdk", () => ({
 	},
 }));
 
-import { cursorModelFromListItem } from "../../../src/cursor-models.js";
-import { resetCursorSession, setCursorToolSource, streamCursor } from "../../../src/cursor-provider.js";
+import { grokBuildModelFromListItem } from "../../../src/grok-build-models.js";
+import { resetGrokBuildSession, setGrokBuildToolSource, streamGrokBuild } from "../../../src/grok-build-provider.js";
 
 type Call = {
 	inputTokens: number;
@@ -36,7 +36,7 @@ const RANDOM_TURNS = 40;
 function publishedWindows(source: string): { windows: Map<string, number>; fallback: number } {
 	const table = source.match(/const CONTEXT_WINDOWS[\s\S]*?= \{([\s\S]*?)\n\};/);
 	const fallback = source.match(/const FALLBACK_CONTEXT_WINDOW = ([\d_]+);/);
-	if (!table?.[1] || !fallback?.[1]) throw new Error("src/cursor-models.ts no longer has CONTEXT_WINDOWS and FALLBACK_CONTEXT_WINDOW.");
+	if (!table?.[1] || !fallback?.[1]) throw new Error("src/grok-build-models.ts no longer has CONTEXT_WINDOWS and FALLBACK_CONTEXT_WINDOW.");
 	const windows = new Map<string, number>();
 	for (const match of table[1].matchAll(/"([^"]+)"\s*:\s*([\d_]+)/g)) {
 		const id = match[1];
@@ -49,7 +49,7 @@ function publishedWindows(source: string): { windows: Map<string, number>; fallb
 }
 
 function listedWindow(id: string): number {
-	const listed = cursorModelFromListItem({ id, displayName: id });
+	const listed = grokBuildModelFromListItem({ id, displayName: id });
 	if (listed.type === "image" || listed.type === "classifier") throw new Error(`${id} is not a chat model`);
 	return listed.contextWindow;
 }
@@ -140,8 +140,8 @@ async function finishTurn(windowId: string, window: number, calls: readonly Call
 		...model,
 		id: windowId,
 		contextWindow: window,
-	} satisfies Model<"cursor-sdk">;
-	const message = await streamCursor(chat, transcript([
+	} satisfies Model<"grok-build-sdk">;
+	const message = await streamGrokBuild(chat, transcript([
 		{ role: "user", content: `ping ${windowId} ${calls.length}`, timestamp: 1 },
 	]), { apiKey: "test-key" }).result();
 	expect(message.stopReason).toBe("stop");
@@ -151,12 +151,12 @@ async function finishTurn(windowId: string, window: number, calls: readonly Call
 describe("context percentage", () => {
 	beforeEach(async () => {
 		sdk.create.mockReset();
-		setCursorToolSource(() => []);
-		await resetCursorSession();
+		setGrokBuildToolSource(() => []);
+		await resetGrokBuildSession();
 	});
 
 	it("stays the latest call divided by the published window", async () => {
-		const source = readFileSync(new URL("../../../src/cursor-models.ts", import.meta.url), "utf8");
+		const source = readFileSync(new URL("../../../src/grok-build-models.ts", import.meta.url), "utf8");
 		const { windows, fallback } = publishedWindows(source);
 		for (const [id, tokens] of windows) {
 			expect(listedWindow(id), `${id} lists a window other than the one CONTEXT_WINDOWS publishes`).toBe(tokens);
@@ -180,7 +180,7 @@ describe("context percentage", () => {
 		expect(earlyShapes.length).toBeGreaterThan(0);
 
 		for (const turn of turns) {
-			await resetCursorSession();
+			await resetGrokBuildSession();
 			const totalTokens = await finishTurn(turn.id, turn.window, turn.calls);
 			const failure = earlyCompact(turn.window, turn.calls, totalTokens);
 			if (failure) {

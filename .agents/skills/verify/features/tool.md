@@ -1,6 +1,6 @@
-# Call a Pi tool through Cursor
+# Call a Pi tool through Grok Build
 
-Call a Pi tool through Cursor lets the model call an active Pi tool mid-turn. The call closes its own assistant message, and the model uses the tool's result in the turn's next reply. The provider forwards every active Pi tool, so the proof needs one built-in tool and one tool no built-in list could contain.
+Call a Pi tool through Grok Build lets the model call an active Pi tool mid-turn. The call closes its own assistant message, and the model uses the tool's result in the turn's next reply. The provider forwards every active Pi tool, so the proof needs one built-in tool and one tool no built-in list could contain.
 
 ## Sub-features
 
@@ -9,8 +9,8 @@ Call a Pi tool through Cursor lets the model call an active Pi tool mid-turn. Th
 
 ## How to get to it (user POV)
 
-- Run Pi with the `read` tool enabled, for example `pi -e <repo> --model cursor/grok-4.6 --tools read`, then ask it to read a file in the current directory.
-- Run Pi with an extension that registers a tool, then ask the model to call that tool. Extension tools reach Cursor the same way built-in tools do.
+- Run Pi with the `read` tool enabled, for example `pi -e <repo> --model grok-build/grok-4.6 --tools read`, then ask it to read a file in the current directory.
+- Run Pi with an extension that registers a tool, then ask the model to call that tool. Extension tools reach Grok Build the same way built-in tools do.
 - In an interactive session whose tools include the tool, ask the same question.
 
 ## Driving it with verify.sh
@@ -29,7 +29,7 @@ Preconditions:
 
 - `--tools read` and `--tools fixture_marker` are the whole tool list for their drives. A proof that used a different tool is not this feature.
 - The `read` drive alone cannot catch a provider that filters tool names, because `read` is a built-in every filter would keep. `fixture_marker` exists only through the fixture extension, so a name filter drops it and the `toolext` drive fails. Do not skip `toolext` when `tool` passes.
-- Cursor may call the argument of path-taking tools `file_path`. The provider renames a string `file_path` to `path` for `read`, `write`, `edit`, `grep`, `find`, and `ls` when `path` is absent. The tool schema tells the model the parameter is `path` when the schema declares `path`. This drive does not read the call arguments, so a pass does not show that rename.
+- Grok Build may call the argument of path-taking tools `file_path`. The provider renames a string `file_path` to `path` for `read`, `write`, `edit`, `grep`, `find`, and `ls` when `path` is absent. The tool schema tells the model the parameter is `path` when the schema declares `path`. This drive does not read the call arguments, so a pass does not show that rename.
 - If the model answers without calling the tool, the feature fails. Do not drop the tool-event check.
 - The scratch file is deleted with the run directory on cleanup. The JSONL under `evidence/` stays.
 - This harness does not press Escape and does not prove a cancelled tool call.

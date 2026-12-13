@@ -1,7 +1,7 @@
 ---- MODULE WholeMessage ----
 EXTENDS Integers
 
-\* One tool message in src/cursor-session.ts.
+\* One tool message in src/grok-build-session.ts.
 \*
 \* SyncText     a text-delta in the same callback as the tool list
 \* EndSync      that callback returns. A microtask can run before the next task.

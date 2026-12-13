@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { model, transcript } from "./cursor-stream-harness.js";
+import { model, transcript } from "./grok-build-stream-harness.js";
 
 const sdk = vi.hoisted(() => ({ create: vi.fn() }));
 vi.mock("@cursor/sdk", () => ({
@@ -8,22 +8,22 @@ vi.mock("@cursor/sdk", () => ({
 	emptyFs: () => ({ kind: "empty-fs" }),
 	JsonlLocalAgentStore: class { constructor(_r: string) {} },
 }));
-import { resetCursorSession, setCursorToolSource, streamCursor } from "../src/cursor-provider.js";
-import { setCursorIsolateHost } from "../src/cursor-isolate.js";
-import { createInProcessIsolateHost } from "../src/cursor-isolate-inprocess.js";
+import { resetGrokBuildSession, setGrokBuildToolSource, streamGrokBuild } from "../src/grok-build-provider.js";
+import { setGrokBuildIsolateHost } from "../src/grok-build-isolate.js";
+import { createInProcessIsolateHost } from "../src/grok-build-isolate-inprocess.js";
 
-setCursorIsolateHost(createInProcessIsolateHost());
+setGrokBuildIsolateHost(createInProcessIsolateHost());
 
 type Execute = (args: Record<string, unknown>, context: { toolCallId: string }) => Promise<unknown>;
 type Options = { onDelta?: (e: { update: { type: string; callCount?: number } }) => void; local?: { customTools?: { grep?: { execute: Execute } } } };
 const GREP = { name: "grep", description: "g", inputSchema: { type: "object", properties: { pattern: { type: "string" } }, required: ["pattern"] } };
 
 describe("empty-args rejection and the announced count matrix", () => {
-	beforeEach(async () => { sdk.create.mockReset(); setCursorToolSource(() => []); await resetCursorSession(); });
+	beforeEach(async () => { sdk.create.mockReset(); setGrokBuildToolSource(() => []); await resetGrokBuildSession(); });
 	function agent(send: ReturnType<typeof vi.fn>) {
 		sdk.create.mockResolvedValue({ send, getUsage: async () => ({ usage: { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, totalTokens: 0 }, runs: [] }), [Symbol.asyncDispose]: async () => undefined });
 	}
-	function turn() { return streamCursor(model, transcript([{ role: "user", content: "x", timestamp: 1 }]), { apiKey: "k" }).result(); }
+	function turn() { return streamGrokBuild(model, transcript([{ role: "user", content: "x", timestamp: 1 }]), { apiKey: "k" }).result(); }
 
 	const cases: Array<[string, number, number, number]> = [
 		// label, callCount, rejections, valid parks
@@ -37,7 +37,7 @@ describe("empty-args rejection and the announced count matrix", () => {
 
 	for (const [label, callCount, rejections, parks] of cases) {
 		it(label, async () => {
-			setCursorToolSource(() => [GREP]);
+			setGrokBuildToolSource(() => [GREP]);
 			const send = vi.fn(async (_t: string, options: Options) => {
 				const ex = options.local?.customTools?.grep?.execute;
 				if (!ex) throw new Error("no grep");

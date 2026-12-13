@@ -1,6 +1,6 @@
 import "./register-ts-hooks.mjs";
 
-const { parseParentMessage } = await import("../../src/cursor-isolate.ts");
+const { parseParentMessage } = await import("../../src/grok-build-isolate.ts");
 
 function reply(message, callback) {
 	if (typeof process.send !== "function") return;
@@ -53,7 +53,7 @@ process.on("message", (raw) => {
 			});
 			return;
 		case "get-usage":
-			if (process.env.PI_CURSOR_ISOLATE_USAGE === "incomplete") {
+			if (process.env.PI_GROK_BUILD_ISOLATE_USAGE === "incomplete") {
 				reply({
 					kind: "usage",
 					id: message.id,

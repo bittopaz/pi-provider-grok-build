@@ -5,18 +5,18 @@ description: "Check that Pi's context percentage stays the latest model call div
 
 # Context percentage
 
-Pi auto-compacts from the context percentage. That percentage is `totalTokens` on the assistant message divided by the window `src/cursor-models.ts` publishes. `totalTokens` stays the latest model call's `inputTokens` plus `outputTokens`, so several calls in one turn cannot fill the window while that latest call is still short of it.
+Pi auto-compacts from the context percentage. That percentage is `totalTokens` on the assistant message divided by the window `src/grok-build-models.ts` publishes. `totalTokens` stays the latest model call's `inputTokens` plus `outputTokens`, so several calls in one turn cannot fill the window while that latest call is still short of it.
 
 The harm is a compact that throws away the conversation while the latest call still fits.
 
-No verifier runs on this TypeScript. The check drives the real `streamCursor` path with generated calls. A hand model of `applyModelCalls` would not see a rewrite of that function.
+No verifier runs on this TypeScript. The check drives the real `streamGrokBuild` path with generated calls. A hand model of `applyModelCalls` would not see a rewrite of that function.
 
 ## When a change touches this
 
 Run the check when a change edits any of these:
 
-- `applyModelCalls` or `splitModelCall` in `src/cursor-session.ts`
-- `CONTEXT_WINDOWS`, `FALLBACK_CONTEXT_WINDOW`, `catalogModel`, or `cursorModelFromListItem` in `src/cursor-models.ts`
+- `applyModelCalls` or `splitModelCall` in `src/grok-build-session.ts`
+- `CONTEXT_WINDOWS`, `FALLBACK_CONTEXT_WINDOW`, `catalogModel`, or `grokBuildModelFromListItem` in `src/grok-build-models.ts`
 
 Leave it alone for tool delivery, steer, and cost. Those do not set the context percentage.
 
@@ -28,7 +28,7 @@ From the repo root:
 .agents/skills/verify-context-percentage/check.sh
 ```
 
-The command runs `percentage.test.ts` through this repo's Vitest. A pass means every generated turn reported the latest call, and every id in `CONTEXT_WINDOWS` is the window `cursorModelFromListItem` publishes. An id missing from that table publishes `FALLBACK_CONTEXT_WINDOW` (128000).
+The command runs `percentage.test.ts` through this repo's Vitest. A pass means every generated turn reported the latest call, and every id in `CONTEXT_WINDOWS` is the window `grokBuildModelFromListItem` publishes. An id missing from that table publishes `FALLBACK_CONTEXT_WINDOW` (128000).
 
 ## What a failure means
 
@@ -40,7 +40,7 @@ The failure names the model, the published window, the latest call, and the tota
 
 ## Updating the check
 
-Keep the calls on the real `streamCursor` path. Add a shape that sums past the window while the latest call stays under it whenever you change the generator. A sweep that never builds that shape cannot catch the old bug.
+Keep the calls on the real `streamGrokBuild` path. Add a shape that sums past the window while the latest call stays under it whenever you change the generator. A sweep that never builds that shape cannot catch the old bug.
 
 The generator is seeded with `20261201`. It builds the fixed shapes in `boundaries` plus 40 random turns for each published window. Random turns have 1 to 6 calls. Move the sync commit below only after `check.sh` passes on the code at that commit.
 
@@ -50,7 +50,7 @@ Sync commit: `451bdc6c48985ca3239916e0d0be26aaf2bc2f40`
 
 | Check | Code |
 | --- | --- |
-| Listed window | `CONTEXT_WINDOWS`, `FALLBACK_CONTEXT_WINDOW`, `catalogModel`, `cursorModelFromListItem` |
+| Listed window | `CONTEXT_WINDOWS`, `FALLBACK_CONTEXT_WINDOW`, `catalogModel`, `grokBuildModelFromListItem` |
 | Percentage | `applyModelCalls` writing `usage.totalTokens` from the last `model-call-completed` usage |
 
 ## Bounds and assumptions

@@ -1,15 +1,15 @@
 import { Cursor, type ModelListItem, type ModelParameterDefinition, type ModelSelection } from "@cursor/sdk";
 import type { ProviderModelConfig } from "@earendil-works/pi-coding-agent";
 import type { ThinkingLevelMap } from "@earendil-works/pi-ai";
-import { readCachedCursorModels, writeCachedCursorModels } from "./cursor-model-cache.js";
+import { readCachedGrokBuildModels, writeCachedGrokBuildModels } from "./grok-build-model-cache.js";
 
 export const FALLBACK_CURSOR_MODEL_ID = "grok-4.6";
 
 const THINKING_PARAMETER_IDS = ["reasoning", "reasoning_effort", "effort", "thinking"] as const;
-const THINKING_PARAMETER_KEY = "cursorThinkingParameter";
-const CONTEXT_PARAMETER_KEY = "cursorContextParameter";
-const CONTEXT_VALUE_KEY = "cursorContextValue";
-const FAST_PARAMETER_KEY = "cursorFastParameter";
+const THINKING_PARAMETER_KEY = "grokBuildThinkingParameter";
+const CONTEXT_PARAMETER_KEY = "grokBuildContextParameter";
+const CONTEXT_VALUE_KEY = "grokBuildContextValue";
+const FAST_PARAMETER_KEY = "grokBuildFastParameter";
 const PI_THINKING_LEVELS = ["off", "minimal", "low", "medium", "high", "xhigh", "max"] as const;
 type PiThinkingLevel = (typeof PI_THINKING_LEVELS)[number];
 
@@ -21,7 +21,7 @@ const ZERO_COST = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
 // A dash in the cache-write column is 0. Requests send fast=false, so the
 // fast price rows stay unused. grok-4.7 is the 500k row because that is the
 // context value this provider sends. Third-party models use their API list
-// price, which Cursor bills from prepaid credit.
+// price, which Grok Build bills from prepaid credit.
 const CATALOG_COST: Readonly<Record<string, typeof ZERO_COST>> = {
 	"composer-2.5": { input: 0.5, output: 2.5, cacheRead: 0.2, cacheWrite: 0 },
 	"deepseek-v41-flash-1017": { input: 0.3, output: 1.2, cacheRead: 0.006, cacheWrite: 0 },
@@ -49,7 +49,7 @@ const CONTEXT_WINDOWS: Readonly<Record<string, number>> = {
 	"kimi-k3": 1_048_576,
 };
 
-type CursorCatalogModel = {
+type GrokBuildCatalogModel = {
 	id: string;
 	name: string;
 	reasoning: boolean;
@@ -61,7 +61,7 @@ type CursorCatalogModel = {
 	maxTokens: number;
 };
 
-function catalogModel(id: string, name: string): CursorCatalogModel {
+function catalogModel(id: string, name: string): GrokBuildCatalogModel {
 	return {
 		id,
 		name,
@@ -73,7 +73,7 @@ function catalogModel(id: string, name: string): CursorCatalogModel {
 	};
 }
 
-export function fallbackCursorModel(): ProviderModelConfig {
+export function fallbackGrokBuildModel(): ProviderModelConfig {
 	return catalogModel(FALLBACK_CURSOR_MODEL_ID, "Grok 4.6");
 }
 
@@ -136,7 +136,7 @@ function thinkingLevelMap(values: Set<string>): ThinkingLevelMap | undefined {
 	return Object.values(map).some((value) => typeof value === "string") ? map : undefined;
 }
 
-export function cursorModelFromListItem(item: ModelListItem): ProviderModelConfig {
+export function grokBuildModelFromListItem(item: ModelListItem): ProviderModelConfig {
 	const base = catalogModel(item.id, item.displayName || item.id);
 	const samplingParams: Record<string, unknown> = {};
 	const context = contextParameter(item, base.contextWindow);
@@ -161,7 +161,7 @@ export function cursorModelFromListItem(item: ModelListItem): ProviderModelConfi
 	return { ...base, samplingParams };
 }
 
-export function cursorModelSelection(
+export function grokBuildModelSelection(
 	model: { id: string; thinkingLevelMap?: ThinkingLevelMap; samplingParams?: Record<string, unknown> },
 	reasoning: string | undefined,
 ): ModelSelection {
@@ -185,28 +185,28 @@ export function cursorModelSelection(
 	return { id: model.id, params };
 }
 
-export function rememberedCursorModels(apiKey: string | undefined, cacheDir: string): ProviderModelConfig[] {
-	if (!apiKey) return [fallbackCursorModel()];
-	const cached = readCachedCursorModels(apiKey, cacheDir);
-	if (!cached) return [fallbackCursorModel()];
-	return cached.map((item) => cursorModelFromListItem(item));
+export function rememberedGrokBuildModels(apiKey: string | undefined, cacheDir: string): ProviderModelConfig[] {
+	if (!apiKey) return [fallbackGrokBuildModel()];
+	const cached = readCachedGrokBuildModels(apiKey, cacheDir);
+	if (!cached) return [fallbackGrokBuildModel()];
+	return cached.map((item) => grokBuildModelFromListItem(item));
 }
 
-export async function loadCursorModels(
+export async function loadGrokBuildModels(
 	apiKey: string | undefined,
 	rememberTo?: string,
 ): Promise<ProviderModelConfig[]> {
-	if (!apiKey) return [fallbackCursorModel()];
+	if (!apiKey) return [fallbackGrokBuildModel()];
 	try {
 		const models = await Cursor.models.list({ apiKey });
-		if (models.length === 0) return [fallbackCursorModel()];
-		if (rememberTo) writeCachedCursorModels(apiKey, models, rememberTo);
-		return models.map((item) => cursorModelFromListItem(item));
+		if (models.length === 0) return [fallbackGrokBuildModel()];
+		if (rememberTo) writeCachedGrokBuildModels(apiKey, models, rememberTo);
+		return models.map((item) => grokBuildModelFromListItem(item));
 	} catch {
 		if (rememberTo) {
-			const cached = readCachedCursorModels(apiKey, rememberTo);
-			if (cached) return cached.map((item) => cursorModelFromListItem(item));
+			const cached = readCachedGrokBuildModels(apiKey, rememberTo);
+			if (cached) return cached.map((item) => grokBuildModelFromListItem(item));
 		}
-		return [fallbackCursorModel()];
+		return [fallbackGrokBuildModel()];
 	}
 }

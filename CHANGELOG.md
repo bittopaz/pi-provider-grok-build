@@ -2,15 +2,27 @@
 
 ## [Unreleased]
 
+### Breaking Changes
+
+- Model ids are `grok-build/<model>` (for example `grok-build/grok-4.7`, formerly `cursor/grok-4.7`). Pi config and model lists that named `cursor` have to use `grok-build`, because the provider id changed from `cursor` to `grok-build`.
+- The package is [pi-provider-grok-build](https://github.com/bittopaz/pi-provider-grok-build). It was renamed from [pi-provider-cursor](https://github.com/bittopaz/pi-provider-cursor).
+- The API key variable is `GROK_BUILD_API_KEY`. A key set as `CURSOR_API_KEY` no longer authenticates.
+- The debug variables are `PI_GROK_BUILD_TOOL_ARGS_DEBUG`, `PI_GROK_BUILD_TOOL_ARGS_DEBUG_FILE`, `PI_GROK_BUILD_TURN_TRACE`, and `PI_GROK_BUILD_TURN_TRACE_FILE`. The pre-rename `PI_CURSOR_*` names no longer enable the logs.
+- The model-list cache file is `grok-build-model-list.json`. A catalog saved as `cursor-sdk-model-list.json` is ignored.
+
+### Changed
+
+- The tool-output spill directory is `pi-grok-build-tool-output`, because the directory follows the renamed package.
+
 ### Fixed
 
-- Fixed a Cursor agent that stops answering freezing the whole session. The agent runs in its own process. If that process stops responding, it is killed and the turn fails so the session can retry on a fresh agent. A reply that stays open with no update for two minutes is killed the same way.
+- Fixed a Grok Build agent that stops answering freezing the whole session. The agent runs in its own process. If that process stops responding, it is killed and the turn fails so the session can retry on a fresh agent. A reply that stays open with no update for two minutes is killed the same way.
 
-- Fixed an assistant sentence torn across a tool call. Cursor starts tool calls mid-sentence and the continuation streams only after the result, so the message closed on a fragment and the rest landed on the next reply. A text or thinking tail that does not end a sentence now moves to the next message, which opens with the fragment, so the continuation reads as one sentence and the tool call sits after finished prose.
+- Fixed an assistant sentence torn across a tool call. Grok Build starts tool calls mid-sentence and the continuation streams only after the result, so the message closed on a fragment and the rest landed on the next reply. A text or thinking tail that does not end a sentence now moves to the next message, which opens with the fragment, so the continuation reads as one sentence and the tool call sits after finished prose.
 
-- Fixed an agent reply appearing twice when Cursor regenerates its answer. A rewrite can arrive inside the same model call or in a turn Cursor continues on its own, and both drafts landed on one Pi message. The reply now keeps the streamed answer, the rewrite is cancelled, and a tool step that is still announced is not mistaken for a rewrite.
-- Fixed a resumed turn never finishing when Cursor ends its turn without a reply and starts rewriting on its own. `turn-ended` was recorded only after text streamed, so a thinking-only regeneration storm never armed the cut and the run waited forever. `turn-ended` now records the turn whenever no parked call owns the step and clears an announced set that can no longer park; the cut keeps the streamed answer when one exists, and a storm with no reply closes the message as an error and cancels the run so the session retries instead of hanging.
-- Fixed thinking blocks reading as two answers woven together when Cursor ends its turn while a tool call is in flight and continues the run on its own. The restart streams a second generation beside the resumed call, and no update names its generation, so both merged into one message. A turn that ends with a delivered tool still running now marks the run rewritten: the next call rejects the parked calls, cancels the run, and replays the transcript on a fresh run instead of resuming it.
+- Fixed an agent reply appearing twice when Grok Build regenerates its answer. A rewrite can arrive inside the same model call or in a turn Grok Build continues on its own, and both drafts landed on one Pi message. The reply now keeps the streamed answer, the rewrite is cancelled, and a tool step that is still announced is not mistaken for a rewrite.
+- Fixed a resumed turn never finishing when Grok Build ends its turn without a reply and starts rewriting on its own. `turn-ended` was recorded only after text streamed, so a thinking-only regeneration storm never armed the cut and the run waited forever. `turn-ended` now records the turn whenever no parked call owns the step and clears an announced set that can no longer park; the cut keeps the streamed answer when one exists, and a storm with no reply closes the message as an error and cancels the run so the session retries instead of hanging.
+- Fixed thinking blocks reading as two answers woven together when Grok Build ends its turn while a tool call is in flight and continues the run on its own. The restart streams a second generation beside the resumed call, and no update names its generation, so both merged into one message. A turn that ends with a delivered tool still running now marks the run rewritten: the next call rejects the parked calls, cancels the run, and replays the transcript on a fresh run instead of resuming it.
 
 ## [0.0.9] - 2026-12-07
 

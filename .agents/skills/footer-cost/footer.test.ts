@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { model, transcript } from "../../../test/cursor-stream-harness.js";
+import { model, transcript } from "../../../test/grok-build-stream-harness.js";
 
 const sdk = vi.hoisted(() => ({
 	create: vi.fn(),
@@ -17,7 +17,7 @@ vi.mock("@cursor/sdk", () => ({
 	},
 }));
 
-import { resetCursorSession, setCursorToolSource, streamCursor } from "../../../src/cursor-provider.js";
+import { resetGrokBuildSession, setGrokBuildToolSource, streamGrokBuild } from "../../../src/grok-build-provider.js";
 
 const grok = {
 	...model,
@@ -78,7 +78,7 @@ type Delta = (args: {
 }) => void;
 
 function installReply(call: Call): void {
-	setCursorToolSource(() => []);
+	setGrokBuildToolSource(() => []);
 	sdk.create.mockResolvedValue({
 		send: vi.fn(async (_text: string, options: { onDelta: Delta }) => {
 			options.onDelta({ update: { type: "model-call-completed", modelCallId: "call", usage: usage(call) } });
@@ -96,7 +96,7 @@ function installReply(call: Call): void {
 }
 
 function installSplit(first: Call, second: Call): void {
-	setCursorToolSource(() => [{ name: "read", description: "Read file contents" }]);
+	setGrokBuildToolSource(() => [{ name: "read", description: "Read file contents" }]);
 	sdk.create.mockResolvedValue({
 		send: vi.fn(async (_text: string, options: {
 			onDelta: Delta;
@@ -123,7 +123,7 @@ function installSplit(first: Call, second: Call): void {
 
 async function oneReply(call: Call) {
 	installReply(call);
-	return streamCursor(grok, transcript([
+	return streamGrokBuild(grok, transcript([
 		{ role: "user", content: "ping", timestamp: 1 },
 	]), { apiKey: "test-key" }).result();
 }
@@ -140,15 +140,15 @@ function expectPriced(message: { usage: { input: number; output: number; cacheRe
 describe("footer cost bound", () => {
 	beforeEach(async () => {
 		sdk.create.mockReset();
-		setCursorToolSource(() => []);
-		await resetCursorSession();
+		setGrokBuildToolSource(() => []);
+		await resetGrokBuildSession();
 	});
 
 	const calls = fittingCalls();
 
 	it("prices one reply for every fitting call", async () => {
 		for (const call of calls) {
-			await resetCursorSession();
+			await resetGrokBuildSession();
 			const message = await oneReply(call);
 			expectPriced(message, call, `one reply ${label(call)}`);
 		}
@@ -159,18 +159,18 @@ describe("footer cost bound", () => {
 			const first = calls[index];
 			const second = calls[(index + 1) % calls.length];
 			if (!first || !second) continue;
-			await resetCursorSession();
+			await resetGrokBuildSession();
 			installSplit(first, second);
-			const step = await streamCursor(grok, transcript([
+			const step = await streamGrokBuild(grok, transcript([
 				{ role: "user", content: "ping", timestamp: 1 },
 			]), { apiKey: "test-key" }).result();
-			const reply = await streamCursor(grok, transcript([
+			const reply = await streamGrokBuild(grok, transcript([
 				{ role: "user", content: "ping", timestamp: 1 },
 				{
 					role: "assistant",
 					content: step.content,
-					api: "cursor-sdk",
-					provider: "cursor",
+					api: "grok-build-sdk",
+					provider: "grok-build",
 					model: grok.id,
 					usage: step.usage,
 					stopReason: "toolUse",
@@ -196,9 +196,9 @@ describe("footer cost bound", () => {
 		const first = calls[0];
 		if (!first) throw new Error("bound produced no calls");
 		for (const second of calls) {
-			await resetCursorSession();
+			await resetGrokBuildSession();
 			let sent = 0;
-			setCursorToolSource(() => []);
+			setGrokBuildToolSource(() => []);
 			sdk.create.mockResolvedValue({
 				send: vi.fn(async (_text: string, options: { onDelta: Delta }) => {
 					sent += 1;
@@ -215,16 +215,16 @@ describe("footer cost bound", () => {
 				},
 				[Symbol.asyncDispose]: async () => undefined,
 			});
-			const opening = await streamCursor(grok, transcript([
+			const opening = await streamGrokBuild(grok, transcript([
 				{ role: "user", content: "ping", timestamp: 1 },
 			]), { apiKey: "test-key" }).result();
-			const again = await streamCursor(grok, transcript([
+			const again = await streamGrokBuild(grok, transcript([
 				{ role: "user", content: "ping", timestamp: 1 },
 				{
 					role: "assistant",
 					content: opening.content,
-					api: "cursor-sdk",
-					provider: "cursor",
+					api: "grok-build-sdk",
+					provider: "grok-build",
 					model: grok.id,
 					usage: opening.usage,
 					stopReason: "stop",

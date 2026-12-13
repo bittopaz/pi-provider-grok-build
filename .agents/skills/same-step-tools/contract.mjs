@@ -3,7 +3,7 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "../../..");
-const source = readFileSync(resolve(root, "src/cursor-session.ts"), "utf8");
+const source = readFileSync(resolve(root, "src/grok-build-session.ts"), "utf8");
 
 function bodyOf(signature) {
   const start = source.indexOf(signature);
@@ -78,7 +78,7 @@ if (missing.length === 0) {
 process.stderr.write(`contract drift: ${missing.join(", ")}\n`);
 if (missing.includes("hold") || missing.includes("timer")) {
   process.stderr.write(
-    "scheduleFlush delivers a short set while stepOpen is true. A tool call that arrives later in the same Cursor step is rejected, and the write it was supposed to do never runs.\n",
+    "scheduleFlush delivers a short set while stepOpen is true. A tool call that arrives later in the same Grok Build step is rejected, and the write it was supposed to do never runs.\n",
   );
 }
 if (missing.includes("start") || missing.includes("complete")) {

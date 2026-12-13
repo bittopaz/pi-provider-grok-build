@@ -8,13 +8,13 @@ import {
 	type TranscriptContext,
 	type Usage,
 } from "@earendil-works/pi-ai";
-import { resolveCursorApiKey } from "./cursor-api-key.js";
-import { runCursorSideStream } from "./cursor-side-stream.js";
-import { cursorStreamIsSide, resetCursorSession, runCursorTurn, setCursorSessionId, setCursorToolSource } from "./cursor-session.js";
+import { resolveGrokBuildApiKey } from "./grok-build-api-key.js";
+import { runGrokBuildSideStream } from "./grok-build-side-stream.js";
+import { grokBuildStreamIsSide, resetGrokBuildSession, runGrokBuildTurn, setGrokBuildSessionId, setGrokBuildToolSource } from "./grok-build-session.js";
 
-const MISSING_KEY = "Cursor needs an API key from CURSOR_API_KEY or /login.";
+const MISSING_KEY = "Grok Build needs an API key from GROK_BUILD_API_KEY or /login.";
 
-export { resetCursorSession, setCursorSessionId, setCursorToolSource };
+export { resetGrokBuildSession, setGrokBuildSessionId, setGrokBuildToolSource };
 
 function emptyUsage(): Usage {
 	return {
@@ -40,20 +40,20 @@ function emptyMessage(model: Model<Api>): AssistantMessage {
 	};
 }
 
-export function scrubCursorText(text: string, apiKey: string | undefined): string {
+export function scrubGrokBuildText(text: string, apiKey: string | undefined): string {
 	const key = apiKey?.trim();
 	const withoutKey = key ? text.split(key).join("[redacted]") : text;
 	return withoutKey.replace(/Bearer\s+\S+/gi, "Bearer [redacted]");
 }
 
-export function streamCursor(
+export function streamGrokBuild(
 	model: Model<Api>,
 	context: TranscriptContext,
 	options?: SimpleStreamOptions,
 ): AssistantMessageEventStream {
 	const stream = createAssistantMessageEventStream();
 	const partial = emptyMessage(model);
-	const apiKey = resolveCursorApiKey(options?.apiKey);
+	const apiKey = resolveGrokBuildApiKey(options?.apiKey);
 	if (!apiKey) {
 		partial.stopReason = "error";
 		partial.errorMessage = MISSING_KEY;
@@ -67,21 +67,21 @@ export function streamCursor(
 		messages: context.messages,
 		options,
 		apiKey,
-		scrub: (text: string) => scrubCursorText(text, apiKey),
+		scrub: (text: string) => scrubGrokBuildText(text, apiKey),
 	};
-	if (cursorStreamIsSide(options)) {
-		void runCursorSideStream(turn).catch((error) => {
+	if (grokBuildStreamIsSide(options)) {
+		void runGrokBuildSideStream(turn).catch((error) => {
 			if (partial.stopReason !== "stop" && partial.stopReason !== "pending") return;
 			partial.stopReason = "error";
-			partial.errorMessage = scrubCursorText(error instanceof Error ? error.message : String(error), apiKey);
+			partial.errorMessage = scrubGrokBuildText(error instanceof Error ? error.message : String(error), apiKey);
 			stream.push({ type: "error", reason: "error", error: partial });
 		});
 		return stream;
 	}
-	void runCursorTurn(turn).catch((error) => {
+	void runGrokBuildTurn(turn).catch((error) => {
 		if (partial.stopReason !== "stop" && partial.stopReason !== "pending") return;
 		partial.stopReason = "error";
-		partial.errorMessage = scrubCursorText(error instanceof Error ? error.message : String(error), apiKey);
+		partial.errorMessage = scrubGrokBuildText(error instanceof Error ? error.message : String(error), apiKey);
 		stream.push({ type: "error", reason: "error", error: partial });
 	});
 	return stream;

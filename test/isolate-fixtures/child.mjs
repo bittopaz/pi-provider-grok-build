@@ -1,10 +1,10 @@
 import { appendFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-const mode = process.env.PI_CURSOR_ISOLATE_FIXTURE ?? "";
-const spawnLog = process.env.PI_CURSOR_ISOLATE_SPAWN_LOG;
+const mode = process.env.PI_GROK_BUILD_ISOLATE_FIXTURE ?? "";
+const spawnLog = process.env.PI_GROK_BUILD_ISOLATE_SPAWN_LOG;
 if (spawnLog) appendFileSync(spawnLog, `${process.pid}\n`);
-const pidFile = process.env.PI_CURSOR_ISOLATE_PID_FILE;
+const pidFile = process.env.PI_GROK_BUILD_ISOLATE_PID_FILE;
 if (pidFile) writeFileSync(pidFile, String(process.pid));
 
 function send(message, callback) {

@@ -1,18 +1,18 @@
 # AGENTS.md
 
-This file is the contract for changes to this package. The package registers the `cursor` provider, lists models with `Cursor.models.list`, and streams a local `Agent.send` for the Pi session.
+This file is the contract for changes to this package. The package registers the `grok-build` provider, lists models with `Cursor.models.list`, and streams a local `Agent.send` for the Pi session.
 
 ## SDK and isolation
 
 `@cursor/sdk` is 1.5.6. Read the installed types before changing `Agent.create`, `agent.send`, `tools`, or `Cursor.models.list`.
 
-Use local agents only. `local.fs` is `emptyFs()`, so the host workspace stays unattached. `local.settingSources` is `[]`, so Cursor rules, plugins, and Cursor MCP config stay unloaded.
+Use local agents only. `local.fs` is `emptyFs()`, so the host workspace stays unattached. `local.settingSources` is `[]`, so Grok Build's rules, plugins, and MCP config stay unloaded.
 
 Keep the session `JsonlLocalAgentStore` in a temporary directory. Delete that directory when the agent is disposed. Delete it when `Agent.create` fails too.
 
 ## Models
 
-Publish the windows in `CONTEXT_WINDOWS` in `src/cursor-models.ts`. An id missing from that table is 128000 tokens. Output is 16384 tokens. Every model accepts images.
+Publish the windows in `CONTEXT_WINDOWS` in `src/grok-build-models.ts`. An id missing from that table is 128000 tokens. Output is 16384 tokens. Every model accepts images.
 
 When Pi refreshes models without a network, publish the last successful `Cursor.models.list` for that API key. If the list call fails, do the same when a saved list exists. An empty list, a missing API key, or no saved list publishes only `grok-4.6`.
 
@@ -32,7 +32,7 @@ Keep one agent only while all of these stay true:
 
 Otherwise dispose that agent and send the transcript again.
 
-The first send is the transcript from `buildCursorPrompt`. When that transcript is longer than the context window minus the output reserve, drop the oldest turns until it fits, and keep the latest user text. Later sends are the new user text only.
+The first send is the transcript from `buildGrokBuildPrompt`. When that transcript is longer than the context window minus the output reserve, drop the oldest turns until it fits, and keep the latest user text. Later sends are the new user text only.
 
 Leave thinking text out of a transcript sent again. Write each past tool call as `The <name> tool already ran with <json>.` Use the tool name and `JSON.stringify` of its arguments. Do not write `[tool name]` lines. Prefix an error tool result with `Error: `.
 
@@ -42,9 +42,9 @@ Dispose the agent on shutdown, abort, or a failed run.
 
 A `thinking-completed` update ends the open thinking block. The next `thinking-delta` starts a new block.
 
-A `thinking-delta` that starts after this stream already streamed text is Cursor regenerating the same answer, when either Cursor ended the turn after that text and then continued the run on its own, or the rewrite arrives inside the same model step as the answer. Close the message with the streamed answer as `stop` and cancel the run, because one provider call is one Pi message and two drafts on it read as a duplicated reply. The cut does not fire while a tool set is announced or a call is parked, and not on the thinking of a later step while the turn never ended: a step that streamed a preamble and then tools is a continuation. Text the sink flushed from held at open never answers the cut; only text this sink streamed live does. Deltas after the cut are dropped, not held. The regenerating call never completes, so its usage stays off the message and the message keeps the catalog cost of the calls that completed.
+A `thinking-delta` that starts after this stream already streamed text is Grok Build regenerating the same answer, when either Grok Build ended the turn after that text and then continued the run on its own, or the rewrite arrives inside the same model step as the answer. Close the message with the streamed answer as `stop` and cancel the run, because one provider call is one Pi message and two drafts on it read as a duplicated reply. The cut does not fire while a tool set is announced or a call is parked, and not on the thinking of a later step while the turn never ended: a step that streamed a preamble and then tools is a continuation. Text the sink flushed from held at open never answers the cut; only text this sink streamed live does. Deltas after the cut are dropped, not held. The regenerating call never completes, so its usage stays off the message and the message keeps the catalog cost of the calls that completed.
 
-A `turn-ended` that arrives while the message is closed and a delivered tool is still running is the same rewrite arriving between messages: Cursor ended the turn and continued the run on its own, and the restart streams a second generation beside the resumed call, with no update naming its generation. The next provider call does not resume that run. It rejects the parked calls, disposes the agent, and sends the transcript again on a fresh run, so the two generations cannot merge into one message.
+A `turn-ended` that arrives while the message is closed and a delivered tool is still running is the same rewrite arriving between messages: Grok Build ended the turn and continued the run on its own, and the restart streams a second generation beside the resumed call, with no update naming its generation. The next provider call does not resume that run. It rejects the parked calls, disposes the agent, and sends the transcript again on a fresh run, so the two generations cannot merge into one message.
 
 ## One-off streams
 
@@ -60,7 +60,7 @@ When Pi has any active tool, `tools` is `["mcp"]` and that send passes every act
 
 A custom tool call returns to Pi as `toolUse`. Pi runs the tool. The next provider call resolves the parked call with the result. Abort rejects the parked call and cancels the run.
 
-Keep one model step's text and tool calls on the same message. Cursor starts those calls before the sentence finishes. Leave the message open until the announced calls have parked and text has been quiet for 100ms (`FLUSH_QUIET_MS`), or until Cursor sends `step-completed`. While `step-started` is open, the quiet timer does not deliver a short set. A count that is already met waits out that same quiet gap, including while the step is open, so a text callback after the tool list still joins this message. The SDK sends `step-completed` only after those tools finish. A tool-call close does not tear a sentence: the message's last text or thinking block, when its tail does not end a sentence, gives that tail up at the close into the held buffers, the block keeps everything through the last sentence boundary (`tornTail`), and the close events carry the truncated block so live rendering retracts the fragment. The next provider call, which the parked call's result guarantees, opens with the fragment, so it joins the model's continuation as one sentence. A tail longer than `HOLD_TAIL_MAX_CHARS` (2000), a block with no sentence boundary, and a block ending at a paragraph break stay on the tool message. Only the last block moves. `step-completed` still delivers a short set that parked. A quiet step with no step events still delivers the calls that arrived, even when the announced count is higher, so the turn cannot stay on Working. A short set that is still short 8 seconds after the last parked call is delivered while the step is open. The missing call did not park, and step-completed does not arrive until the parked calls finish. A call that arrives after that delivery returns an error result, unless that call id is already parked or answered. A delivered argument set that misses a required field after translation is answered with its rejection error even after its step delivered. A retry of a parked call stays parked until its result arrives.
+Keep one model step's text and tool calls on the same message. Grok Build starts those calls before the sentence finishes. Leave the message open until the announced calls have parked and text has been quiet for 100ms (`FLUSH_QUIET_MS`), or until Grok Build sends `step-completed`. While `step-started` is open, the quiet timer does not deliver a short set. A count that is already met waits out that same quiet gap, including while the step is open, so a text callback after the tool list still joins this message. The SDK sends `step-completed` only after those tools finish. A tool-call close does not tear a sentence: the message's last text or thinking block, when its tail does not end a sentence, gives that tail up at the close into the held buffers, the block keeps everything through the last sentence boundary (`tornTail`), and the close events carry the truncated block so live rendering retracts the fragment. The next provider call, which the parked call's result guarantees, opens with the fragment, so it joins the model's continuation as one sentence. A tail longer than `HOLD_TAIL_MAX_CHARS` (2000), a block with no sentence boundary, and a block ending at a paragraph break stay on the tool message. Only the last block moves. `step-completed` still delivers a short set that parked. A quiet step with no step events still delivers the calls that arrived, even when the announced count is higher, so the turn cannot stay on Working. A short set that is still short 8 seconds after the last parked call is delivered while the step is open. The missing call did not park, and step-completed does not arrive until the parked calls finish. A call that arrives after that delivery returns an error result, unless that call id is already parked or answered. A delivered argument set that misses a required field after translation is answered with its rejection error even after its step delivered. A retry of a parked call stays parked until its result arrives.
 
 For `read`, `write`, `edit`, `grep`, `find`, and `ls`, deliver a string `file_path` as `path` when `path` is absent. When both are strings, Pi receives `path`.
 
@@ -68,11 +68,11 @@ A delivered argument set whose translated Pi records miss a required field of th
 
 A `write` call that sends `contents` and omits `content` is delivered with that string as `content`. When both are strings, Pi receives `content`.
 
-An `edit` whose hunks carry `path` or `file_path` is delivered as one edit per file. That path is the top-level `path`. The hunks do not keep `path` or `file_path`. A hunk that omits both uses the top-level path. Pi sees one edit per file. Cursor still has one parked call. Join the Pi results back into that call.
+An `edit` whose hunks carry `path` or `file_path` is delivered as one edit per file. That path is the top-level `path`. The hunks do not keep `path` or `file_path`. A hunk that omits both uses the top-level path. Pi sees one edit per file. Grok Build still has one parked call. Join the Pi results back into that call.
 
-The edit schema Cursor sees includes `path` on each hunk. The description says to set that path, and that one call can change more than one file. A tool whose schema declares `path` gains this description suffix: ` Parameter names follow this schema exactly; the file location is "path".`
+The edit schema Grok Build sees includes `path` on each hunk. The description says to set that path, and that one call can change more than one file. A tool whose schema declares `path` gains this description suffix: ` Parameter names follow this schema exactly; the file location is "path".`
 
-Shorten a tool result before its JSON encoding exceeds `CURSOR_TOOL_RESULT_JSON_LIMIT_BYTES`, which is 11000. Cursor spills a larger result onto an in-memory `/tmp/<uuid>.txt` that the host shell cannot open. Write the full text under the host temp directory `pi-cursor-tool-output`, and name that path in the result.
+Shorten a tool result before its JSON encoding exceeds `GROK_BUILD_TOOL_RESULT_JSON_LIMIT_BYTES`, which is 11000. Grok Build spills a larger result onto an in-memory `/tmp/<uuid>.txt` that the host shell cannot open. Write the full text under the host temp directory `pi-grok-build-tool-output`, and name that path in the result.
 
 A user message that arrives while a tool call is parked is steered into that run. Steer without waiting for the parked tool promise. Waiting first deadlocks. A new user message that includes images skips steer. When the run does not take the message, cancel that run. If every parked call already has a result, send only the new text on the same agent. If a parked call is still open, reject it and dispose the agent.
 
@@ -86,9 +86,11 @@ When the SDK reports billed cents, set that message's provider total from the in
 
 A log stays off unless its env var is set. A trimmed lower-case value of empty, `0`, `false`, `no`, or `off` leaves it off. A failed write is swallowed.
 
-`PI_CURSOR_TOOL_ARGS_DEBUG` appends one JSON line per custom tool call to `PI_CURSOR_TOOL_ARGS_DEBUG_FILE`. The default path is `/tmp/cursor-tool-args-debug.jsonl`. On Windows the file is that name under the temp directory. The line holds the arguments Cursor delivered and the arguments Pi receives. A line for a call rejected for empty arguments carries `rejected: true`.
+`GROK_BUILD_API_KEY` is the API key.
 
-`PI_CURSOR_TURN_TRACE` appends JSON lines to `PI_CURSOR_TURN_TRACE_FILE`. The default path is `/tmp/pi-cursor-turn-trace.jsonl`. On Windows the file is that name under the temp directory. Each line has `elapsedMs` from the stream open and `sinceMs` from the previous line. Text and thinking deltas collapse while the same delta type continues inside 1000ms. The delta text stays out of the log. An end line carries the count and the span once the burst lasts. A flush that moves a torn tail logs a `tail-held` line with its kind and length. Appends to that file run one at a time.
+`PI_GROK_BUILD_TOOL_ARGS_DEBUG` appends one JSON line per custom tool call to `PI_GROK_BUILD_TOOL_ARGS_DEBUG_FILE`. The default path is `/tmp/grok-build-tool-args-debug.jsonl`. On Windows the file is that name under the temp directory. The line holds the arguments Grok Build delivered and the arguments Pi receives. A line for a call rejected for empty arguments carries `rejected: true`.
+
+`PI_GROK_BUILD_TURN_TRACE` appends JSON lines to `PI_GROK_BUILD_TURN_TRACE_FILE`. The default path is `/tmp/pi-grok-build-turn-trace.jsonl`. On Windows the file is that name under the temp directory. Each line has `elapsedMs` from the stream open and `sinceMs` from the previous line. Text and thinking deltas collapse while the same delta type continues inside 1000ms. The delta text stays out of the log. An end line carries the count and the span once the burst lasts. A flush that moves a torn tail logs a `tail-held` line with its kind and length. Appends to that file run one at a time.
 
 ## Errors and output
 
@@ -110,6 +112,6 @@ When the user reports abnormal behavior and asks why, whether it is a bug, or to
 
 Run `npm test`, `npm run typecheck`, and `npm run build`. The GitHub workflows run those commands.
 
-The verify skill in `.agents/skills/verify/` drives this contract against real Cursor calls. It covers tool forwarding, the model table, thinking, fast, agent reuse, the in-place rejection of a call whose delivered arguments miss required fields, multi-call usage totals. Run `verify.sh prepare` and `verify.sh doctor`, then the drive for the behavior you changed.
+The verify skill in `.agents/skills/verify/` drives this contract against real Grok Build calls. It covers tool forwarding, the model table, thinking, fast, agent reuse, the in-place rejection of a call whose delivered arguments miss required fields, multi-call usage totals. Run `verify.sh prepare` and `verify.sh doctor`, then the drive for the behavior you changed.
 
-A behavior change that the types do not settle needs one real Cursor call. Keep that call under $5. Use a short prompt. Read `usage.cost.total` when the SDK reports it. Do not send a second prompt if the first call already reached the cap.
+A behavior change that the types do not settle needs one real Grok Build call. Keep that call under $5. Use a short prompt. Read `usage.cost.total` when the SDK reports it. Do not send a second prompt if the first call already reached the cap.

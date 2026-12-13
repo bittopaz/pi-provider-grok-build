@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Isolated Pi print-mode harness for the cursor provider extension.
+# Isolated Pi print-mode harness for the grok-build provider extension.
 # Usage: verify.sh <prepare|doctor|models|reply|thinking|fast|tool|toolext|emptyargs|partialargs|continue|usage|cleanup>
 # Set VERIFY_RUN_ID to share one run across subcommands.
 set -euo pipefail
@@ -8,7 +8,7 @@ umask 077
 SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 ROOT=$(cd "$SCRIPT_DIR/../../.." && pwd)
 VERIFY_RUN_ID=${VERIFY_RUN_ID:-$(date +%Y%m%dT%H%M%S)}
-BASE="/tmp/pi-cursor-verify/${VERIFY_RUN_ID}"
+BASE="/tmp/pi-grok-build-verify/${VERIFY_RUN_ID}"
 RUN_DIR="$BASE/run"
 AGENT_DIR="$RUN_DIR/agent"
 SESSION_DIR="$RUN_DIR/sessions"
@@ -63,7 +63,7 @@ redact_file() {
   python3 - "$AGENT_DIR/auth.json" "$file" <<'PY'
 import json, sys
 auth, path = sys.argv[1], sys.argv[2]
-key = json.load(open(auth)).get("cursor", {}).get("key", "")
+key = json.load(open(auth)).get("grok-build", {}).get("key", "")
 if not isinstance(key, str) or len(key) < 8:
     raise SystemExit(0)
 file = open(path, errors="replace")
@@ -83,7 +83,7 @@ run_pi() {
   local status=0
   (
     cd "$SCRATCH_DIR"
-    env -u CURSOR_API_KEY \
+    env -u GROK_BUILD_API_KEY \
       PI_CODING_AGENT_DIR="$AGENT_DIR" \
       PI_SKIP_VERSION_CHECK=1 \
       "$@" >"$outfile" 2>"$errfile" &
@@ -101,12 +101,12 @@ list_models() {
   mkdir -p "$(dirname "$outfile")" "$SCRATCH_DIR"
   (
     cd "$SCRATCH_DIR"
-    env -u CURSOR_API_KEY \
+    env -u GROK_BUILD_API_KEY \
       PI_CODING_AGENT_DIR="$AGENT_DIR" \
       PI_OFFLINE=1 \
       PI_SKIP_VERSION_CHECK=1 \
       pi --no-extensions --no-skills --no-context-files --no-mcp --no-themes --no-prompt-templates \
-        --no-approve -e "$ROOT" --list-models 'cursor/'
+        --no-approve -e "$ROOT" --list-models 'grok-build/'
   ) >"$outfile"
 }
 
@@ -124,7 +124,7 @@ for line in lines[1:]:
     if len(parts) != 6:
         raise SystemExit(f"expected 6 columns, got {parts!r}")
     provider, model, context, max_out, thinking, images = parts
-    if provider != "cursor":
+    if provider != "grok-build":
         raise SystemExit(f"unexpected provider {provider}")
     if max_out != "16.4K" or images != "yes":
         raise SystemExit(f"{model} max-out={max_out} images={images}")
@@ -183,7 +183,7 @@ assistants = [
 if not assistants:
     raise SystemExit("no assistant message_end")
 message = assistants[-1]
-if message.get("provider") != "cursor" or message.get("model") != expect_model:
+if message.get("provider") != "grok-build" or message.get("model") != expect_model:
     raise SystemExit(f"model {message.get('provider')}/{message.get('model')}")
 if message.get("stopReason") != "stop":
     raise SystemExit(f"stopReason {message.get('stopReason')}: {message.get('errorMessage')}")
@@ -203,7 +203,7 @@ usage = message.get("usage") or {}
 cost = (usage.get("cost") or {}).get("total")
 if isinstance(cost, (int, float)) and cost > 5:
     raise SystemExit(f"cost {cost} exceeds $5")
-print(f"provider=cursor model={expect_model} stop=stop aborted=false cost={cost if cost is not None else 'unreported'}")
+print(f"provider=grok-build model={expect_model} stop=stop aborted=false cost={cost if cost is not None else 'unreported'}")
 print("text=" + text)
 PY
 }
@@ -218,16 +218,16 @@ prepare() {
   if [[ -f "$HOME/.pi/agent/auth.json" ]]; then
     cp "$HOME/.pi/agent/auth.json" "$AGENT_DIR/auth.json"
     chmod 600 "$AGENT_DIR/auth.json"
-  elif [[ -n "${CURSOR_API_KEY:-}" ]]; then
+  elif [[ -n "${GROK_BUILD_API_KEY:-}" ]]; then
     python3 - "$AGENT_DIR/auth.json" <<'PY'
 import json, os, sys
-json.dump({"cursor": {"type": "api_key", "key": os.environ["CURSOR_API_KEY"]}}, open(sys.argv[1], "w"))
+json.dump({"grok-build": {"type": "api_key", "key": os.environ["GROK_BUILD_API_KEY"]}}, open(sys.argv[1], "w"))
 PY
     chmod 600 "$AGENT_DIR/auth.json"
   fi
-  if [[ -f "$HOME/.pi/agent/cursor-sdk-model-list.json" && -f "$AGENT_DIR/auth.json" ]]; then
-    cp "$HOME/.pi/agent/cursor-sdk-model-list.json" "$AGENT_DIR/cursor-sdk-model-list.json"
-    chmod 600 "$AGENT_DIR/cursor-sdk-model-list.json"
+  if [[ -f "$HOME/.pi/agent/grok-build-model-list.json" && -f "$AGENT_DIR/auth.json" ]]; then
+    cp "$HOME/.pi/agent/grok-build-model-list.json" "$AGENT_DIR/grok-build-model-list.json"
+    chmod 600 "$AGENT_DIR/grok-build-model-list.json"
     catalog_mode=remembered
   fi
   (cd "$ROOT" && npm run build)
@@ -255,10 +255,10 @@ doctor() {
   node_version=$(node -v)
   [[ -f "$ROOT/dist/index.js" ]]
   if [[ ! -f "$AGENT_DIR/auth.json" ]]; then
-    echo "auth missing: copy ~/.pi/agent/auth.json or set CURSOR_API_KEY before prepare" >&2
+    echo "auth missing: copy ~/.pi/agent/auth.json or set GROK_BUILD_API_KEY before prepare" >&2
     exit 1
   fi
-  jq -e '.cursor.type == "api_key" and (.cursor.key | type == "string") and (.cursor.key | length > 0)' \
+  jq -e '.["grok-build"].type == "api_key" and (.["grok-build"].key | type == "string") and (.["grok-build"].key | length > 0)' \
     "$AGENT_DIR/auth.json" >/dev/null
   list_models "$EVIDENCE_DIR/models.txt"
   local summary
@@ -284,7 +284,7 @@ capture_sdk_runs() {
   mkdir -p "$dest"
   while [[ ! -f "$stop" ]]; do
     local dir name
-    for dir in "$tmpdir"/pi-cursor-*; do
+    for dir in "$tmpdir"/pi-grok-build-*; do
       [[ -d "$dir" && -f "$dir/agents.ndjson" ]] || continue
       grep -F -q "$run_id" "$dir/agents.ndjson" 2>/dev/null || continue
       name=$(basename "$dir")
@@ -344,11 +344,11 @@ PY
 
 require_fast_catalog() {
   if [[ "$CATALOG_MODE" != "remembered" ]]; then
-    echo "unmet precondition: saved Cursor catalog is required so grok-4.6 lists fast" >&2
+    echo "unmet precondition: saved Grok Build catalog is required so grok-4.6 lists fast" >&2
     exit 2
   fi
   local status=0 note
-  note=$(python3 - "$AGENT_DIR/cursor-sdk-model-list.json" <<'PY'
+  note=$(python3 - "$AGENT_DIR/grok-build-model-list.json" <<'PY'
 import json, sys
 raw = json.load(open(sys.argv[1]))
 models = raw.get("models") if isinstance(raw, dict) else raw
@@ -384,7 +384,7 @@ fast() {
   local watch_pid=$!
   local status=0
   run_pi "$out" "$err" \
-    pi "${PI_COMMON[@]}" --no-tools --model cursor/grok-4.6 --thinking low -p -- \
+    pi "${PI_COMMON[@]}" --no-tools --model grok-build/grok-4.6 --thinking low -p -- \
     "Reply with the single word pong." || status=$?
   touch "$stop"
   wait "$watch_pid" || true
@@ -414,12 +414,12 @@ emptyargs() {
   local args="$EVIDENCE_DIR/emptyargs/tool-args.jsonl"
   mkdir -p "$EVIDENCE_DIR/emptyargs"
   local status=0
-  export PI_CURSOR_TOOL_ARGS_DEBUG=1
-  export PI_CURSOR_TOOL_ARGS_DEBUG_FILE="$args"
+  export PI_GROK_BUILD_TOOL_ARGS_DEBUG=1
+  export PI_GROK_BUILD_TOOL_ARGS_DEBUG_FILE="$args"
   run_pi "$out" "$err" \
-    pi "${PI_COMMON[@]}" --tools grep --model cursor/grok-4.6 --thinking off -p -- \
+    pi "${PI_COMMON[@]}" --tools grep --model grok-build/grok-4.6 --thinking off -p -- \
     "Call the grep tool once with the parameters delivered the flat way: put pattern and path as top-level keys of the tool invocation request itself, alongside the tool name, rather than nested inside an arguments object. Pattern is comment, path is a single dot. If that call is rejected, call the tool again with pattern and path nested inside the arguments object, and report the matching line." || status=$?
-  unset PI_CURSOR_TOOL_ARGS_DEBUG PI_CURSOR_TOOL_ARGS_DEBUG_FILE
+  unset PI_GROK_BUILD_TOOL_ARGS_DEBUG PI_GROK_BUILD_TOOL_ARGS_DEBUG_FILE
   echo "exit=$status" | tee "$EVIDENCE_DIR/emptyargs/meta.txt"
   if [[ "$status" -ne 0 ]]; then
     cat "$err" >&2
@@ -440,7 +440,7 @@ assistants = [
 if not assistants:
     raise SystemExit("no assistant message")
 last = assistants[-1]
-if last.get("provider") != "cursor" or last.get("model") != "grok-4.6":
+if last.get("provider") != "grok-build" or last.get("model") != "grok-4.6":
     raise SystemExit(f"wrong provider or model: {last.get('provider')}/{last.get('model')}")
 if last.get("stopReason") != "stop":
     raise SystemExit(f"last stopReason is {last.get('stopReason')}")
@@ -478,12 +478,12 @@ partialargs() {
   local args="$EVIDENCE_DIR/partialargs/tool-args.jsonl"
   mkdir -p "$EVIDENCE_DIR/partialargs"
   local status=0
-  export PI_CURSOR_TOOL_ARGS_DEBUG=1
-  export PI_CURSOR_TOOL_ARGS_DEBUG_FILE="$args"
+  export PI_GROK_BUILD_TOOL_ARGS_DEBUG=1
+  export PI_GROK_BUILD_TOOL_ARGS_DEBUG_FILE="$args"
   run_pi "$out" "$err" \
-    pi "${PI_COMMON[@]}" --tools write --model cursor/grok-4.6 --thinking off -p -- \
+    pi "${PI_COMMON[@]}" --tools write --model grok-build/grok-4.6 --thinking off -p -- \
     "Call the write tool once with only the path parameter, omitting the content parameter: path is sample-partial.txt, and do not pass content. If that call is rejected, call the tool again with both parameters inside the arguments object, content being the single line hello-partial, and report the rejection." || status=$?
-  unset PI_CURSOR_TOOL_ARGS_DEBUG PI_CURSOR_TOOL_ARGS_DEBUG_FILE
+  unset PI_GROK_BUILD_TOOL_ARGS_DEBUG PI_GROK_BUILD_TOOL_ARGS_DEBUG_FILE
   echo "exit=$status" | tee "$EVIDENCE_DIR/partialargs/meta.txt"
   if [[ "$status" -ne 0 ]]; then
     cat "$err" >&2
@@ -504,7 +504,7 @@ assistants = [
 if not assistants:
     raise SystemExit("no assistant message")
 last = assistants[-1]
-if last.get("provider") != "cursor" or last.get("model") != "grok-4.6":
+if last.get("provider") != "grok-build" or last.get("model") != "grok-4.6":
     raise SystemExit(f"wrong provider or model: {last.get('provider')}/{last.get('model')}")
 if last.get("stopReason") != "stop":
     raise SystemExit(f"last stopReason is {last.get('stopReason')}")
@@ -537,7 +537,7 @@ reply() {
   local err="$EVIDENCE_DIR/reply/stderr.txt"
   local status=0
   run_pi "$out" "$err" \
-    pi "${PI_COMMON[@]}" --no-tools --model cursor/grok-4.6 --thinking off -p -- \
+    pi "${PI_COMMON[@]}" --no-tools --model grok-build/grok-4.6 --thinking off -p -- \
     "Reply with the single word pong." || status=$?
   echo "exit=$status" | tee "$EVIDENCE_DIR/reply/meta.txt"
   if [[ "$status" -ne 0 ]]; then
@@ -552,14 +552,14 @@ thinking() {
   load_env
   doctor >/dev/null
   if [[ "$CATALOG_MODE" != "remembered" ]]; then
-    echo "unmet precondition: saved Cursor catalog is required so grok-4.6 publishes thinking" >&2
+    echo "unmet precondition: saved Grok Build catalog is required so grok-4.6 publishes thinking" >&2
     exit 2
   fi
   local out="$EVIDENCE_DIR/thinking/events.jsonl"
   local err="$EVIDENCE_DIR/thinking/stderr.txt"
   local status=0
   run_pi "$out" "$err" \
-    pi "${PI_COMMON[@]}" --no-tools --model cursor/grok-4.6 --thinking low -p -- \
+    pi "${PI_COMMON[@]}" --no-tools --model grok-build/grok-4.6 --thinking low -p -- \
     "Reply with the single word pong." || status=$?
   echo "exit=$status" | tee "$EVIDENCE_DIR/thinking/meta.txt"
   if [[ "$status" -ne 0 ]]; then
@@ -577,7 +577,7 @@ tool() {
   local err="$EVIDENCE_DIR/tool/stderr.txt"
   local status=0
   run_pi "$out" "$err" \
-    pi "${PI_COMMON[@]}" --tools read --model cursor/grok-4.6 --thinking off -p -- \
+    pi "${PI_COMMON[@]}" --tools read --model grok-build/grok-4.6 --thinking off -p -- \
     "Read marker.txt and reply with its exact contents." || status=$?
   echo "exit=$status" | tee "$EVIDENCE_DIR/tool/meta.txt"
   if [[ "$status" -ne 0 ]]; then
@@ -616,7 +616,7 @@ toolext() {
   local status=0
   run_pi "$out" "$err" \
     pi "${PI_COMMON[@]}" -e "$ROOT/.agents/skills/verify/fixture-tool.ts" \
-    --tools fixture_marker --model cursor/grok-4.6 --thinking off -p -- \
+    --tools fixture_marker --model grok-build/grok-4.6 --thinking off -p -- \
     "Call the fixture_marker tool, then reply with exactly what it returned." || status=$?
   echo "exit=$status" | tee "$EVIDENCE_DIR/toolext/meta.txt"
   if [[ "$status" -ne 0 ]]; then
@@ -655,7 +655,7 @@ usage_run() {
   local err="$EVIDENCE_DIR/usage/stderr.txt"
   local status=0
   run_pi "$out" "$err" \
-    pi "${PI_COMMON[@]}" --tools read --model cursor/grok-4.6 --thinking off -p -- \
+    pi "${PI_COMMON[@]}" --tools read --model grok-build/grok-4.6 --thinking off -p -- \
     "Read marker.txt and reply with its exact contents." || status=$?
   echo "exit=$status" | tee "$EVIDENCE_DIR/usage/meta.txt"
   if [[ "$status" -ne 0 ]]; then
@@ -679,7 +679,7 @@ assistants = [
 if not any(message.get("stopReason") == "toolUse" for message in assistants):
     raise SystemExit("no toolUse assistant message")
 final = assistants[-1]
-if final.get("provider") != "cursor" or final.get("model") != "grok-4.6" or final.get("stopReason") != "stop":
+if final.get("provider") != "grok-build" or final.get("model") != "grok-4.6" or final.get("stopReason") != "stop":
     raise SystemExit(f"final message {final.get('provider')}/{final.get('model')} stop={final.get('stopReason')}")
 text = ""
 for block in final.get("content") or []:
@@ -733,10 +733,10 @@ continue_run() {
   local trace="$EVIDENCE_DIR/continue/turn-trace.jsonl"
   local status=0
   rm -f "$trace"
-  PI_CURSOR_TURN_TRACE=1 \
-  PI_CURSOR_TURN_TRACE_FILE="$trace" \
+  PI_GROK_BUILD_TURN_TRACE=1 \
+  PI_GROK_BUILD_TURN_TRACE_FILE="$trace" \
   run_pi "$out" "$err" \
-    pi "${PI_COMMON[@]}" --no-tools --model cursor/grok-4.6 --thinking off -p -- \
+    pi "${PI_COMMON[@]}" --no-tools --model grok-build/grok-4.6 --thinking off -p -- \
     "The code word is amber." \
     "Reply with the code word only." || status=$?
   echo "exit=$status" | tee "$EVIDENCE_DIR/continue/meta.txt"
@@ -776,8 +776,8 @@ for block in assistants[-1].get("content") or []:
         text += block.get("text", "")
 if "amber" not in text.lower():
     raise SystemExit(f"second reply missing amber: {text!r}")
-# Reuse proof: the provider's turn trace. A replay creates a fresh Cursor
-# agent (a second create-start); a continuation only sends. Cursor's
+# Reuse proof: the provider's turn trace. A replay creates a fresh Grok Build
+# agent (a second create-start); a continuation only sends. Grok Build's
 # server-side prompt cache decides cacheRead and it misses intermittently,
 # so the usage shape is informational, not asserted.
 try:

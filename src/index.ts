@@ -1,9 +1,9 @@
 import type { SDKJsonValue } from "@cursor/sdk";
 import { getAgentDir, type ExtensionAPI, type ToolInfo } from "@earendil-works/pi-coding-agent";
-import { normalizeCursorApiKey } from "./cursor-api-key.js";
-import { fallbackCursorModel, loadCursorModels, rememberedCursorModels } from "./cursor-models.js";
-import { resetCursorSession, setCursorSessionId, setCursorToolSource, streamCursor } from "./cursor-provider.js";
-import { appendEarlierCursorCalls, type CursorToolSpec } from "./cursor-session.js";
+import { normalizeGrokBuildApiKey } from "./grok-build-api-key.js";
+import { fallbackGrokBuildModel, loadGrokBuildModels, rememberedGrokBuildModels } from "./grok-build-models.js";
+import { resetGrokBuildSession, setGrokBuildSessionId, setGrokBuildToolSource, streamGrokBuild } from "./grok-build-provider.js";
+import { appendEarlierGrokBuildCalls, type GrokBuildToolSpec } from "./grok-build-session.js";
 
 function plainSchema(parameters: unknown): Record<string, SDKJsonValue> | undefined {
 	try {
@@ -17,7 +17,7 @@ function plainSchema(parameters: unknown): Record<string, SDKJsonValue> | undefi
 
 type ToolSpecInput = Pick<ToolInfo, "name" | "description"> & { parameters: unknown };
 
-// Cursor's native tools call the file location "file_path", and models
+// Grok Build's native tools call the file location "file_path", and models
 // trained on that convention sometimes drop the parameter entirely when a
 // custom tool names it "path". The reminder mentions only the correct name.
 const PATH_PARAMETER_NUDGE = ' Parameter names follow this schema exactly; the file location is "path".';
@@ -80,7 +80,7 @@ function editDescription(description: string): string {
 	return `${base}${EDIT_HUNK_PATH_NOTE}${PATH_PARAMETER_NUDGE}`;
 }
 
-export function cursorToolSpecs(tools: readonly ToolSpecInput[], activeNames: readonly string[]): CursorToolSpec[] {
+export function grokBuildToolSpecs(tools: readonly ToolSpecInput[], activeNames: readonly string[]): GrokBuildToolSpec[] {
 	const active = new Set(activeNames);
 	return tools.flatMap((tool) => {
 		if (!active.has(tool.name)) return [];
@@ -96,35 +96,35 @@ export function cursorToolSpecs(tools: readonly ToolSpecInput[], activeNames: re
 }
 
 export default function (pi: ExtensionAPI) {
-	setCursorToolSource(() => cursorToolSpecs(pi.getAllTools(), pi.getActiveTools()));
+	setGrokBuildToolSource(() => grokBuildToolSpecs(pi.getAllTools(), pi.getActiveTools()));
 	pi.on("session_start", (_event, ctx) => {
-		setCursorSessionId(ctx.sessionManager.getSessionId());
+		setGrokBuildSessionId(ctx.sessionManager.getSessionId());
 	});
 	pi.on("session_shutdown", () => {
-		void resetCursorSession();
+		void resetGrokBuildSession();
 	});
 	pi.on("message_end", (event) => {
 		if (event.message.role !== "assistant") return;
-		appendEarlierCursorCalls(event.message, (kind, provider, model, usage) => {
+		appendEarlierGrokBuildCalls(event.message, (kind, provider, model, usage) => {
 			pi.appendUsage({ kind, provider, model, usage });
 		});
 	});
-	pi.registerProvider("cursor", {
-		name: "Cursor",
+	pi.registerProvider("grok-build", {
+		name: "Grok Build",
 		baseUrl: "https://cursor.com",
-		api: "cursor-sdk",
-		apiKey: "$CURSOR_API_KEY",
-		models: [fallbackCursorModel()],
-		streamSimple: streamCursor,
+		api: "grok-build-sdk",
+		apiKey: "$GROK_BUILD_API_KEY",
+		models: [fallbackGrokBuildModel()],
+		streamSimple: streamGrokBuild,
 		async refreshModels(context) {
 			context.signal.throwIfAborted();
 			const credential = context.credential;
 			const apiKey = credential?.type === "api_key"
-				? normalizeCursorApiKey(credential.key) ?? normalizeCursorApiKey(credential.env?.CURSOR_API_KEY)
+				? normalizeGrokBuildApiKey(credential.key) ?? normalizeGrokBuildApiKey(credential.env?.GROK_BUILD_API_KEY)
 				: undefined;
 			const cacheDir = getAgentDir();
-			if (!context.allowNetwork) return rememberedCursorModels(apiKey, cacheDir);
-			return loadCursorModels(apiKey, cacheDir);
+			if (!context.allowNetwork) return rememberedGrokBuildModels(apiKey, cacheDir);
+			return loadGrokBuildModels(apiKey, cacheDir);
 		},
 	});
 }

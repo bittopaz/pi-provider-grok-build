@@ -3,7 +3,7 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "../../..");
-const source = readFileSync(resolve(root, "src/cursor-session.ts"), "utf8");
+const source = readFileSync(resolve(root, "src/grok-build-session.ts"), "utf8");
 
 function bodyOf(signature) {
   const start = source.indexOf(signature);

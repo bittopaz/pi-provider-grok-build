@@ -1,26 +1,26 @@
 {
-  "name": "pi-provider-cursor",
+  "name": "pi-provider-grok-build",
   "version": "0.0.9",
-  "description": "Pi provider for Cursor models: lists them, streams replies, and forwards Pi's tools",
+  "description": "Pi provider for Grok Build models: lists them, streams replies, and forwards Pi tools",
   "author": "Xiaoyu Zhong (https://github.com/bittopaz)",
   "license": "MIT",
   "keywords": [
     "pi-package",
     "pi",
     "pi-extension",
-    "cursor",
-    "cursor-sdk",
+    "grok-build",
+    "grok-build-sdk",
     "ai",
     "extension"
   ],
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/bittopaz/pi-provider-cursor.git"
+    "url": "git+https://github.com/bittopaz/pi-provider-grok-build.git"
   },
   "bugs": {
-    "url": "https://github.com/bittopaz/pi-provider-cursor/issues"
+    "url": "https://github.com/bittopaz/pi-provider-grok-build/issues"
   },
-  "homepage": "https://github.com/bittopaz/pi-provider-cursor#readme",
+  "homepage": "https://github.com/bittopaz/pi-provider-grok-build#readme",
   "files": [
     "dist",
     "src",

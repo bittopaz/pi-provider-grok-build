@@ -3,7 +3,7 @@ import { chmodSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { ModelListItem } from "@cursor/sdk";
 
-const CACHE_FILE = "cursor-sdk-model-list.json";
+const CACHE_FILE = "grok-build-model-list.json";
 const CACHE_VERSION = 1;
 
 function fingerprint(apiKey: string): string {
@@ -16,7 +16,7 @@ function isListItem(value: unknown): value is ModelListItem {
 	return typeof item.id === "string" && item.id.length > 0 && typeof item.displayName === "string";
 }
 
-export function readCachedCursorModels(apiKey: string, dir: string): ModelListItem[] | undefined {
+export function readCachedGrokBuildModels(apiKey: string, dir: string): ModelListItem[] | undefined {
 	try {
 		const parsed: unknown = JSON.parse(readFileSync(join(dir, CACHE_FILE), "utf8"));
 		if (!parsed || typeof parsed !== "object") return undefined;
@@ -29,7 +29,7 @@ export function readCachedCursorModels(apiKey: string, dir: string): ModelListIt
 	}
 }
 
-export function writeCachedCursorModels(apiKey: string, models: ModelListItem[], dir: string): void {
+export function writeCachedGrokBuildModels(apiKey: string, models: ModelListItem[], dir: string): void {
 	if (models.length === 0) return;
 	try {
 		mkdirSync(dir, { recursive: true });

@@ -1,11 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { cursorToolSpecs } from "../src/index.js";
+import { grokBuildToolSpecs } from "../src/index.js";
 
 const objectSchema = { type: "object", properties: { prompt: { type: "string" } } };
 
-describe("cursorToolSpecs", () => {
+describe("grokBuildToolSpecs", () => {
 	it("forwards every active tool, including extension tools outside the former allowlist", () => {
-		const specs = cursorToolSpecs(
+		const specs = grokBuildToolSpecs(
 			[
 				{ name: "read", description: "Read file contents", parameters: objectSchema },
 				{ name: "agent", description: "Launch a subagent", parameters: objectSchema },
@@ -18,7 +18,7 @@ describe("cursorToolSpecs", () => {
 	});
 
 	it("drops tools that are not active", () => {
-		const specs = cursorToolSpecs(
+		const specs = grokBuildToolSpecs(
 			[
 				{ name: "read", description: "Read file contents", parameters: objectSchema },
 				{ name: "agent", description: "Launch a subagent", parameters: objectSchema },
@@ -29,7 +29,7 @@ describe("cursorToolSpecs", () => {
 	});
 
 	it("omits the input schema when the parameters do not round-trip to a plain object", () => {
-		const specs = cursorToolSpecs(
+		const specs = grokBuildToolSpecs(
 			[{ name: "noop", description: "No parameters", parameters: () => true }],
 			["noop"],
 		);
@@ -38,7 +38,7 @@ describe("cursorToolSpecs", () => {
 
 	it("appends the path reminder when the schema declares a path property", () => {
 		const pathSchema = { type: "object", properties: { path: { type: "string" } } };
-		const specs = cursorToolSpecs(
+		const specs = grokBuildToolSpecs(
 			[{ name: "read", description: "Read files", parameters: pathSchema }],
 			["read"],
 		);
@@ -66,7 +66,7 @@ describe("cursorToolSpecs", () => {
 				},
 			},
 		};
-		const specs = cursorToolSpecs(
+		const specs = grokBuildToolSpecs(
 			[{
 				name: "edit",
 				description: "Edit a single file using exact text replacement. Every edits[].oldText must match.",
@@ -100,7 +100,7 @@ describe("cursorToolSpecs", () => {
 	});
 
 	it("leaves the description unchanged without a path property or without a schema", () => {
-		const specs = cursorToolSpecs(
+		const specs = grokBuildToolSpecs(
 			[
 				{ name: "read", description: "Read files", parameters: objectSchema },
 				{ name: "noop", description: "No parameters", parameters: () => true },

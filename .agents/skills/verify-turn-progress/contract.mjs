@@ -3,7 +3,7 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "../../..");
-const source = readFileSync(resolve(root, "src/cursor-session.ts"), "utf8");
+const source = readFileSync(resolve(root, "src/grok-build-session.ts"), "utf8");
 
 function bodyOf(signature) {
   const start = source.indexOf(signature);
@@ -34,7 +34,7 @@ const clearAt = callback.indexOf("expectedToolCount = undefined");
 const flushAt = callback.indexOf("flushParks()");
 has("quiet", clearAt >= 0 && flushAt >= 0 && clearAt < flushAt);
 
-const turn = bodyOf("export async function runCursorTurn");
+const turn = bodyOf("export async function runGrokBuildTurn");
 const resolveAt = turn.indexOf("for (const message of matched) resolvePark(message)");
 const steerAt = turn.indexOf("await planSteer(run, steer)");
 has("steer", resolveAt >= 0 && steerAt >= 0 && resolveAt < steerAt);
@@ -87,12 +87,12 @@ if (missing.includes("quiet")) {
 }
 if (missing.includes("steer")) {
   process.stderr.write(
-    "runCursorTurn no longer resolves the parked tool before await planSteer. Steer waits for that tool promise, and this turn is the one that would resolve it, so the follow-up stays on Working.\n",
+    "runGrokBuildTurn no longer resolves the parked tool before await planSteer. Steer waits for that tool promise, and this turn is the one that would resolve it, so the follow-up stays on Working.\n",
   );
 }
 if (hang.length === 0) {
   process.stderr.write(
-    "A close that the model treats as one step no longer matches src/cursor-session.ts. Update the model from the code before trusting a pass.\n",
+    "A close that the model treats as one step no longer matches src/grok-build-session.ts. Update the model from the code before trusting a pass.\n",
   );
 }
 process.exit(missing.includes("quiet") ? 2 : missing.includes("steer") ? 3 : 4);

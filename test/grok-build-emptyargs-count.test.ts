@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { assistant, model, transcript } from "./cursor-stream-harness.js";
+import { assistant, model, transcript } from "./grok-build-stream-harness.js";
 
 const sdk = vi.hoisted(() => ({
 	create: vi.fn(),
@@ -19,11 +19,11 @@ vi.mock("@cursor/sdk", () => ({
 	},
 }));
 
-import { resetCursorSession, setCursorToolSource, streamCursor } from "../src/cursor-provider.js";
-import { setCursorIsolateHost } from "../src/cursor-isolate.js";
-import { createInProcessIsolateHost } from "../src/cursor-isolate-inprocess.js";
+import { resetGrokBuildSession, setGrokBuildToolSource, streamGrokBuild } from "../src/grok-build-provider.js";
+import { setGrokBuildIsolateHost } from "../src/grok-build-isolate.js";
+import { createInProcessIsolateHost } from "../src/grok-build-isolate-inprocess.js";
 
-setCursorIsolateHost(createInProcessIsolateHost());
+setGrokBuildIsolateHost(createInProcessIsolateHost());
 
 type ExecArgs = Record<string, unknown>;
 type ExecContext = { toolCallId?: string };
@@ -52,7 +52,7 @@ function finishedAgent(send: ReturnType<typeof vi.fn>) {
 }
 
 async function deliverTurn() {
-	return streamCursor(model, transcript([
+	return streamGrokBuild(model, transcript([
 		{ role: "user", content: "search the notes", timestamp: 1 },
 	]), { apiKey: "test-key" }).result();
 }
@@ -61,12 +61,12 @@ describe("empty-argument rejection count accounting", () => {
 	beforeEach(async () => {
 		sdk.create.mockReset();
 		sdk.storeDirs.length = 0;
-		setCursorToolSource(() => []);
-		await resetCursorSession();
+		setGrokBuildToolSource(() => []);
+		await resetGrokBuildSession();
 	});
 
 	it("delivers a valid sibling on the quiet gap when its rejected sibling is redelivered with empty arguments", async () => {
-		setCursorToolSource(grepSpec);
+		setGrokBuildToolSource(grepSpec);
 		let first: Promise<unknown> | undefined;
 		let second: Promise<unknown> | undefined;
 		const send = vi.fn(async (_text: string, options: SendOptions) => {
@@ -75,7 +75,7 @@ describe("empty-argument rejection count accounting", () => {
 			options.onDelta?.({ update: { type: "step-started" } });
 			options.onDelta?.({ update: { type: "tool-requests-listed", callCount: 2 } });
 			execute({ pattern: "x" }, { toolCallId: "call-good" });
-			// Cursor redelivers the same tool call id (see 0.0.5: repeated delivery
+			// Grok Build redelivers the same tool call id (see 0.0.5: repeated delivery
 			// of a tool call). The redelivery still carries empty arguments.
 			first = execute({}, { toolCallId: "call-bad" });
 			second = execute({}, { toolCallId: "call-bad" });
@@ -96,7 +96,7 @@ describe("empty-argument rejection count accounting", () => {
 	});
 
 	it("delivers a valid sibling on the quiet gap in a step with no step events", async () => {
-		setCursorToolSource(grepSpec);
+		setGrokBuildToolSource(grepSpec);
 		const send = vi.fn(async (_text: string, options: SendOptions) => {
 			const execute = options.local?.customTools?.grep?.execute;
 			if (!execute) throw new Error("expected a grep custom tool");
@@ -117,7 +117,7 @@ describe("empty-argument rejection count accounting", () => {
 	});
 
 	it("does not count a rejection answered before a step's start toward that step's announced set", async () => {
-		setCursorToolSource(grepSpec);
+		setGrokBuildToolSource(grepSpec);
 		const send = vi.fn(async (_text: string, options: SendOptions) => {
 			const execute = options.local?.customTools?.grep?.execute;
 			if (!execute) throw new Error("expected a grep custom tool");
@@ -144,7 +144,7 @@ describe("empty-argument rejection count accounting", () => {
 	});
 
 	it("returns the stored rejection for an id redelivered after its step completed, without counting a slot", async () => {
-		setCursorToolSource(grepSpec);
+		setGrokBuildToolSource(grepSpec);
 		const send = vi.fn(async (_text: string, options: SendOptions) => {
 			const execute = options.local?.customTools?.grep?.execute;
 			if (!execute) throw new Error("expected a grep custom tool");
@@ -174,13 +174,13 @@ describe("empty-argument rejection count accounting", () => {
 	});
 
 	it("delivers every valid sibling when a rejected call is redelivered before the list arrives", async () => {
-		setCursorToolSource(grepSpec);
+		setGrokBuildToolSource(grepSpec);
 		let good3: Promise<unknown> | undefined;
 		const send = vi.fn(async (_text: string, options: SendOptions) => {
 			const execute = options.local?.customTools?.grep?.execute;
 			if (!execute) throw new Error("expected a grep custom tool");
 			options.onDelta?.({ update: { type: "step-started" } });
-			// The model nests parameters beside the tool name; Cursor delivers {} and redelivers the call.
+			// The model nests parameters beside the tool name; Grok Build delivers {} and redelivers the call.
 			execute({}, { toolCallId: "bad-1" });
 			execute({}, { toolCallId: "bad-1" });
 			execute({ pattern: "a" }, { toolCallId: "good-2" });
@@ -205,7 +205,7 @@ describe("empty-argument rejection count accounting", () => {
 	});
 
 	it("keeps a rejection from cutting the next turn's announced set", async () => {
-		setCursorToolSource(grepSpec);
+		setGrokBuildToolSource(grepSpec);
 		let good2: Promise<unknown> | undefined;
 		const send = vi.fn()
 			// Turn 1: a quiet step (no step events) announces 2 calls. The empty one is
@@ -236,12 +236,12 @@ describe("empty-argument rejection count accounting", () => {
 			});
 		finishedAgent(send);
 
-		const first = await streamCursor(model, transcript([
+		const first = await streamGrokBuild(model, transcript([
 			{ role: "user", content: "first", timestamp: 1 },
 		]), { apiKey: "test-key" }).result();
 		expect(first.stopReason).toBe("stop");
 
-		const second = await streamCursor(model, transcript([
+		const second = await streamGrokBuild(model, transcript([
 			{ role: "user", content: "first", timestamp: 1 },
 			assistant("turn one done"),
 			{ role: "user", content: "second", timestamp: 2 },
@@ -256,7 +256,7 @@ describe("empty-argument rejection count accounting", () => {
 	});
 
 	it("does not drop a valid call in a later quiet step when an earlier rejection was never announced", async () => {
-		setCursorToolSource(grepSpec);
+		setGrokBuildToolSource(grepSpec);
 		const send = vi.fn(async (_text: string, options: SendOptions) => {
 			const execute = options.local?.customTools?.grep?.execute;
 			if (!execute) throw new Error("expected a grep custom tool");
@@ -273,12 +273,12 @@ describe("empty-argument rejection count accounting", () => {
 		});
 		finishedAgent(send);
 
-		const first = await streamCursor(model, transcript([
+		const first = await streamGrokBuild(model, transcript([
 			{ role: "user", content: "turn one", timestamp: 1 },
 		]), { apiKey: "test-key" }).result();
 		expect(first.stopReason).toBe("stop");
 
-		const second = await streamCursor(model, transcript([
+		const second = await streamGrokBuild(model, transcript([
 			{ role: "user", content: "turn one", timestamp: 1 },
 			assistant("ok"),
 			{ role: "user", content: "turn two", timestamp: 2 },
@@ -290,7 +290,7 @@ describe("empty-argument rejection count accounting", () => {
 	});
 
 	it("names every required field of a multi-required schema in the rejection result", async () => {
-		setCursorToolSource(() => [{
+		setGrokBuildToolSource(() => [{
 			name: "grep",
 			description: "Search file contents",
 			inputSchema: {
@@ -323,7 +323,7 @@ describe("empty-argument rejection count accounting", () => {
 	});
 
 	it("answers a non-object argument delivery as an empty call instead of throwing", async () => {
-		setCursorToolSource(grepSpec);
+		setGrokBuildToolSource(grepSpec);
 		let rejected: Promise<unknown> | undefined;
 		const send = vi.fn(async (_text: string, options: SendOptions) => {
 			const execute = options.local?.customTools?.grep?.execute;
@@ -348,7 +348,7 @@ describe("empty-argument rejection count accounting", () => {
 	});
 
 	it("delivers a sibling on the quiet gap when the rejected call has no tool call id", async () => {
-		setCursorToolSource(grepSpec);
+		setGrokBuildToolSource(grepSpec);
 		const send = vi.fn(async (_text: string, options: SendOptions) => {
 			const execute = options.local?.customTools?.grep?.execute;
 			if (!execute) throw new Error("expected a grep custom tool");
@@ -372,7 +372,7 @@ describe("empty-argument rejection count accounting", () => {
 	});
 
 	it("answers an empty call after its step delivered with the rejection error, not the late error", async () => {
-		setCursorToolSource(grepSpec);
+		setGrokBuildToolSource(grepSpec);
 		let execute: Exec | undefined;
 		const send = vi.fn(async (_text: string, options: SendOptions) => {
 			execute = options.local?.customTools?.grep?.execute;
@@ -396,7 +396,7 @@ describe("empty-argument rejection count accounting", () => {
 	});
 
 	it("keeps a rejected call's credit through a repeated start inside one open step", async () => {
-		setCursorToolSource(grepSpec);
+		setGrokBuildToolSource(grepSpec);
 		const send = vi.fn(async (_text: string, options: SendOptions) => {
 			const execute = options.local?.customTools?.grep?.execute;
 			if (!execute) throw new Error("expected a grep custom tool");
@@ -420,7 +420,7 @@ describe("empty-argument rejection count accounting", () => {
 	});
 
 	it("keeps the credit when the calls park before the list and a start repeats inside the open step", async () => {
-		setCursorToolSource(grepSpec);
+		setGrokBuildToolSource(grepSpec);
 		const send = vi.fn(async (_text: string, options: SendOptions) => {
 			const execute = options.local?.customTools?.grep?.execute;
 			if (!execute) throw new Error("expected a grep custom tool");

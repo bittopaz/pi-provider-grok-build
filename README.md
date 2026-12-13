@@ -1,34 +1,34 @@
-# pi-provider-cursor
+# pi-provider-grok-build
 
-This package is a [Pi](https://github.com/earendil-works/pi) provider for the models on your Cursor account. It lists those models, keeps one local Cursor agent for the session, and streams that agent's replies.
+This package is a [Pi](https://github.com/earendil-works/pi) provider for the models on your Grok Build account. It lists those models, keeps one local Grok Build agent for the session, and streams that agent's replies.
 
 ## Install
 
 ```sh
-pi install git:github.com/bittopaz/pi-provider-cursor
+pi install git:github.com/bittopaz/pi-provider-grok-build
 ```
 
 For one run, load it without installing.
 
 ```sh
-pi -e git:github.com/bittopaz/pi-provider-cursor
+pi -e git:github.com/bittopaz/pi-provider-grok-build
 ```
 
 Append `@v0.0.9` to that address to pin this release. In a checkout of this repo, run `pi -e .`.
 
 ## Choose a model
 
-Set `CURSOR_API_KEY`, or run `/login` in Pi and choose Cursor.
+Set `GROK_BUILD_API_KEY`, or run `/login` in Pi and choose Grok Build.
 
 ```sh
-pi --model cursor/grok-4.6
+pi --model grok-build/grok-4.7
 ```
 
-The id after `cursor/` comes from your account's catalog. With no API key, or with nothing saved, the only model is `grok-4.6`. When a list is saved, Pi uses it if the network is off or the list call fails.
+The id after `grok-build/` comes from your account's catalog. With no API key, or with nothing saved, the only model is `grok-4.6`. When a list is saved, Pi uses it if the network is off or the list call fails.
 
 ## What a session does
 
-The agent sees an empty file tree. Your workspace, your Cursor rules, and your Cursor plugins stay out. Pi passes every active tool, including extension tools such as `agent`. Each call runs in Pi, and the result goes back to the model. With no active tools, the agent receives none. Escape rejects a waiting tool call and cancels the run.
+The agent sees an empty file tree. Your workspace, your Grok Build rules, and your Grok Build plugins stay out. Pi passes every active tool, including extension tools such as `agent`. Each call runs in Pi, and the result goes back to the model. With no active tools, the agent receives none. Escape rejects a waiting tool call and cancels the run.
 
 The same agent stays across turns that only append. The first turn sends the transcript. Later turns send only the new user text. A shorter transcript, or one whose earlier turns differ, replaces that agent and sends the transcript again. That agent writes each past tool call as "The read tool already ran with ...". It leaves thinking text out.
 
@@ -36,7 +36,7 @@ Images go on the model request and stay out of the transcript text.
 
 ## Models
 
-Cursor does not report a context window, so this package publishes one. Output is 16,384 tokens. An id missing from the table is 128,000 tokens.
+Grok Build does not report a context window, so this package publishes one. Output is 16,384 tokens. An id missing from the table is 128,000 tokens.
 
 | Context tokens | Model ids |
 | --- | --- |
@@ -65,4 +65,4 @@ npm run build
 
 Commit a non-empty `## [Unreleased]` section in `CHANGELOG.md` first. Match the sections already in that file. Run `mise run release 0.0.5` with the version you are shipping. The task dates that entry, bumps the version, runs the checks, tags, and pushes `main` and the tag. The tag push creates the GitHub Release.
 
-This package is a renamed fork of [pi-cursor-sdk](https://github.com/fitchmultz/pi-cursor-sdk).
+This package is a renamed fork of [pi-cursor-sdk](https://github.com/fitchmultz/pi-cursor-sdk). It was previously published as [pi-provider-cursor](https://github.com/bittopaz/pi-provider-cursor), before Cursor became Grok Build.

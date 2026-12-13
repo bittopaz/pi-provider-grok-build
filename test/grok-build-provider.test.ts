@@ -1,6 +1,6 @@
 import type { Model } from "@earendil-works/pi-ai";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { model, transcript } from "./cursor-stream-harness.js";
+import { model, transcript } from "./grok-build-stream-harness.js";
 
 const sdk = vi.hoisted(() => ({
 	create: vi.fn(),
@@ -20,21 +20,21 @@ vi.mock("@cursor/sdk", () => ({
 	},
 }));
 
-import { cursorModelFromListItem } from "../src/cursor-models.js";
-import { withMutedSdkOutput } from "../src/cursor-output.js";
-import { resetCursorSession, setCursorToolSource, streamCursor } from "../src/cursor-provider.js";
-import { appendEarlierCursorCalls } from "../src/cursor-session.js";
-import { setCursorIsolateHost } from "../src/cursor-isolate.js";
-import { createInProcessIsolateHost } from "../src/cursor-isolate-inprocess.js";
+import { grokBuildModelFromListItem } from "../src/grok-build-models.js";
+import { withMutedSdkOutput } from "../src/grok-build-output.js";
+import { resetGrokBuildSession, setGrokBuildToolSource, streamGrokBuild } from "../src/grok-build-provider.js";
+import { appendEarlierGrokBuildCalls } from "../src/grok-build-session.js";
+import { setGrokBuildIsolateHost } from "../src/grok-build-isolate.js";
+import { createInProcessIsolateHost } from "../src/grok-build-isolate-inprocess.js";
 
-setCursorIsolateHost(createInProcessIsolateHost());
+setGrokBuildIsolateHost(createInProcessIsolateHost());
 
-describe("streamCursor", () => {
+describe("streamGrokBuild", () => {
 	beforeEach(async () => {
 		sdk.create.mockReset();
 		sdk.storeDirs.length = 0;
-		setCursorToolSource(() => []);
-		await resetCursorSession();
+		setGrokBuildToolSource(() => []);
+		await resetGrokBuildSession();
 	});
 
 	function finishedAgent(send: ReturnType<typeof vi.fn>) {
@@ -45,8 +45,8 @@ describe("streamCursor", () => {
 		});
 	}
 
-	function listedModel(item: Parameters<typeof cursorModelFromListItem>[0]): Model<"cursor-sdk"> {
-		const listed = cursorModelFromListItem(item);
+	function listedModel(item: Parameters<typeof grokBuildModelFromListItem>[0]): Model<"grok-build-sdk"> {
+		const listed = grokBuildModelFromListItem(item);
 		if (listed.type === "image" || listed.type === "classifier") throw new Error("expected a chat model");
 		return {
 			...model,
@@ -59,18 +59,18 @@ describe("streamCursor", () => {
 	}
 
 	it("reports a missing API key and does not create an agent", async () => {
-		const previous = process.env.CURSOR_API_KEY;
-		delete process.env.CURSOR_API_KEY;
+		const previous = process.env.GROK_BUILD_API_KEY;
+		delete process.env.GROK_BUILD_API_KEY;
 		try {
-			const message = await streamCursor(model, transcript([
+			const message = await streamGrokBuild(model, transcript([
 				{ role: "user", content: "hello", timestamp: 1 },
 			])).result();
 			expect(message.stopReason).toBe("error");
 			expect(message.errorMessage).toContain("API key");
 			expect(sdk.create).not.toHaveBeenCalled();
 		} finally {
-			if (previous === undefined) delete process.env.CURSOR_API_KEY;
-			else process.env.CURSOR_API_KEY = previous;
+			if (previous === undefined) delete process.env.GROK_BUILD_API_KEY;
+			else process.env.GROK_BUILD_API_KEY = previous;
 		}
 	});
 
@@ -95,7 +95,7 @@ describe("streamCursor", () => {
 			}],
 		});
 
-		const selected = await streamCursor(thinkingModel, transcript([
+		const selected = await streamGrokBuild(thinkingModel, transcript([
 			{ role: "user", content: "ping", timestamp: 1 },
 		]), { apiKey: "test-key", reasoning: "high" }).result();
 		expect(selected.stopReason).toBe("stop");
@@ -105,7 +105,7 @@ describe("streamCursor", () => {
 
 		sdk.create.mockClear();
 		finishedAgent(send);
-		const omitted = await streamCursor(thinkingModel, transcript([
+		const omitted = await streamGrokBuild(thinkingModel, transcript([
 			{ role: "user", content: "ping", timestamp: 1 },
 		]), { apiKey: "test-key" }).result();
 		expect(omitted.stopReason).toBe("stop");
@@ -121,7 +121,7 @@ describe("streamCursor", () => {
 		});
 		sdk.create.mockClear();
 		finishedAgent(send);
-		const effort = await streamCursor(grok46, transcript([
+		const effort = await streamGrokBuild(grok46, transcript([
 			{ role: "user", content: "ping", timestamp: 1 },
 		]), { apiKey: "test-key", reasoning: "xhigh" }).result();
 		expect(effort.stopReason).toBe("stop");
@@ -140,7 +140,7 @@ describe("streamCursor", () => {
 		});
 		sdk.create.mockClear();
 		finishedAgent(send);
-		const off = await streamCursor(deepseek, transcript([
+		const off = await streamGrokBuild(deepseek, transcript([
 			{ role: "user", content: "ping", timestamp: 1 },
 		]), { apiKey: "test-key" }).result();
 		expect(off.stopReason).toBe("stop");
@@ -150,7 +150,7 @@ describe("streamCursor", () => {
 		});
 	});
 
-	it("sends fast=false on the Cursor agent when the catalog lists it", async () => {
+	it("sends fast=false on the Grok Build agent when the catalog lists it", async () => {
 		const send = vi.fn(async (_text: string, _options?: { model?: unknown; onDelta?: (update: unknown) => void }) => ({
 			wait: async () => ({ status: "finished", result: "ok" }),
 			cancel: async () => undefined,
@@ -165,7 +165,7 @@ describe("streamCursor", () => {
 			],
 		});
 
-		const selected = await streamCursor(fastModel, transcript([
+		const selected = await streamGrokBuild(fastModel, transcript([
 			{ role: "user", content: "ping", timestamp: 1 },
 		]), { apiKey: "test-key", reasoning: "high" }).result();
 
@@ -195,7 +195,7 @@ describe("streamCursor", () => {
 			[Symbol.asyncDispose]: async () => undefined,
 		});
 
-		const message = await streamCursor(model, transcript([
+		const message = await streamGrokBuild(model, transcript([
 			{ role: "user", content: "ping", timestamp: 1 },
 		]), { apiKey: "test-key" }).result();
 
@@ -228,7 +228,7 @@ describe("streamCursor", () => {
 			[Symbol.asyncDispose]: async () => undefined,
 		});
 
-		const message = await streamCursor(model, transcript([
+		const message = await streamGrokBuild(model, transcript([
 			{ role: "user", content: "ping", timestamp: 1 },
 		]), { apiKey: "test-key" }).result();
 
@@ -240,7 +240,7 @@ describe("streamCursor", () => {
 		expect(message.usage.cost.totalFromProvider).toBe(true);
 	});
 
-	it("estimates catalog cost when Cursor billing is unavailable", async () => {
+	it("estimates catalog cost when Grok Build billing is unavailable", async () => {
 		const grok = {
 			...model,
 			id: "grok-4.6",
@@ -267,7 +267,7 @@ describe("streamCursor", () => {
 			[Symbol.asyncDispose]: async () => undefined,
 		});
 
-		const message = await streamCursor(grok, transcript([
+		const message = await streamGrokBuild(grok, transcript([
 			{ role: "user", content: "ping", timestamp: 1 },
 		]), { apiKey: "test-key" }).result();
 
@@ -280,7 +280,7 @@ describe("streamCursor", () => {
 		expect(message.usage.cost.totalFromProvider).not.toBe(true);
 	});
 
-	it("prices every model call from the catalog when Cursor billing is unavailable", async () => {
+	it("prices every model call from the catalog when Grok Build billing is unavailable", async () => {
 		const grok = {
 			...model,
 			id: "grok-4.6",
@@ -314,7 +314,7 @@ describe("streamCursor", () => {
 			[Symbol.asyncDispose]: async () => undefined,
 		});
 
-		const message = await streamCursor(grok, transcript([
+		const message = await streamGrokBuild(grok, transcript([
 			{ role: "user", content: "ping", timestamp: 1 },
 		]), { apiKey: "test-key" }).result();
 
@@ -348,14 +348,14 @@ describe("streamCursor", () => {
 			[Symbol.asyncDispose]: async () => undefined,
 		});
 
-		const message = await streamCursor(grok, transcript([
+		const message = await streamGrokBuild(grok, transcript([
 			{ role: "user", content: "ping", timestamp: 1 },
 		]), { apiKey: "test-key" }).result();
 
 		const spend = (2 * 100_000 + 6 * 30 + 0.5 * 700_000) / 1_000_000;
 		expect(message.usage.cost.total).toBeCloseTo(spend, 10);
 		const appended: { input: number; output: number; cacheRead: number; cost: { total: number } }[] = [];
-		appendEarlierCursorCalls(message, (_kind, _provider, _model, usage) => {
+		appendEarlierGrokBuildCalls(message, (_kind, _provider, _model, usage) => {
 			appended.push(usage);
 		});
 		expect(message.usage.input + message.usage.cacheRead).toBe(400_000);
@@ -383,12 +383,12 @@ describe("streamCursor", () => {
 			[Symbol.asyncDispose]: async () => undefined,
 		});
 
-		const message = await streamCursor(grok, transcript([
+		const message = await streamGrokBuild(grok, transcript([
 			{ role: "user", content: "ping", timestamp: 1 },
 		]), { apiKey: "test-key" }).result();
 
 		const appended: { input: number; cacheRead: number }[] = [];
-		appendEarlierCursorCalls(message, (_kind, _provider, _model, usage) => {
+		appendEarlierGrokBuildCalls(message, (_kind, _provider, _model, usage) => {
 			appended.push(usage);
 		});
 		expect(message.usage.input + message.usage.cacheRead).toBeGreaterThan(500_000);
@@ -414,7 +414,7 @@ describe("streamCursor", () => {
 			[Symbol.asyncDispose]: async () => undefined,
 		});
 
-		const pending = streamCursor(model, transcript([
+		const pending = streamGrokBuild(model, transcript([
 			{ role: "user", content: "ping", timestamp: 1 },
 		]), { apiKey: "test-key", signal: controller.signal }).result();
 		await waitStarted;
@@ -447,7 +447,7 @@ describe("streamCursor", () => {
 	it("removes the API key from a failed run", async () => {
 		const apiKey = "sk-test-secret";
 		sdk.create.mockRejectedValue(new Error(`rejected ${apiKey}`));
-		const message = await streamCursor(model, transcript([
+		const message = await streamGrokBuild(model, transcript([
 			{ role: "user", content: "ping", timestamp: 1 },
 		]), { apiKey }).result();
 		expect(message.stopReason).toBe("error");
@@ -490,7 +490,7 @@ describe("streamCursor", () => {
 		later?: CallUsage;
 		bills: readonly ("unavailable" | number)[];
 	}): void {
-		setCursorToolSource(() => [readTool]);
+		setGrokBuildToolSource(() => [readTool]);
 		let sent = 0;
 		let billed = 0;
 		sdk.create.mockResolvedValue({
@@ -543,16 +543,16 @@ describe("streamCursor", () => {
 	}
 
 	async function pingThenNotes() {
-		const step = await streamCursor(grok47, transcript([
+		const step = await streamGrokBuild(grok47, transcript([
 			{ role: "user", content: "ping", timestamp: 1 },
 		]), { apiKey: "test-key" }).result();
-		const reply = await streamCursor(grok47, transcript([
+		const reply = await streamGrokBuild(grok47, transcript([
 			{ role: "user", content: "ping", timestamp: 1 },
 			{
 				role: "assistant",
 				content: step.content,
-				api: "cursor-sdk",
-				provider: "cursor",
+				api: "grok-build-sdk",
+				provider: "grok-build",
 				model: grok47.id,
 				usage: step.usage,
 				stopReason: "toolUse",
@@ -605,13 +605,13 @@ describe("streamCursor", () => {
 			bills: ["unavailable", 150],
 		});
 		const { step, reply } = await pingThenNotes();
-		const again = await streamCursor(grok47, transcript([
+		const again = await streamGrokBuild(grok47, transcript([
 			{ role: "user", content: "ping", timestamp: 1 },
 			{
 				role: "assistant",
 				content: step.content,
-				api: "cursor-sdk",
-				provider: "cursor",
+				api: "grok-build-sdk",
+				provider: "grok-build",
 				model: grok47.id,
 				usage: step.usage,
 				stopReason: "toolUse",
@@ -628,8 +628,8 @@ describe("streamCursor", () => {
 			{
 				role: "assistant",
 				content: reply.content,
-				api: "cursor-sdk",
-				provider: "cursor",
+				api: "grok-build-sdk",
+				provider: "grok-build",
 				model: grok47.id,
 				usage: reply.usage,
 				stopReason: "stop",
@@ -678,7 +678,7 @@ describe("streamCursor", () => {
 			[Symbol.asyncDispose]: async () => undefined,
 		});
 
-		const message = await streamCursor(grok47, transcript([
+		const message = await streamGrokBuild(grok47, transcript([
 			{ role: "user", content: "ping", timestamp: 1 },
 		]), { apiKey: "test-key" }).result();
 
@@ -722,24 +722,24 @@ describe("streamCursor", () => {
 
 		const turns: Array<{ role: "user"; content: string; timestamp: number } | {
 			role: "assistant";
-			content: Awaited<ReturnType<ReturnType<typeof streamCursor>["result"]>>["content"];
-			api: "cursor-sdk";
-			provider: "cursor";
+			content: Awaited<ReturnType<ReturnType<typeof streamGrokBuild>["result"]>>["content"];
+			api: "grok-build-sdk";
+			provider: "grok-build";
 			model: string;
-			usage: Awaited<ReturnType<ReturnType<typeof streamCursor>["result"]>>["usage"];
+			usage: Awaited<ReturnType<ReturnType<typeof streamGrokBuild>["result"]>>["usage"];
 			stopReason: "stop";
 			timestamp: number;
 		}> = [{ role: "user", content: "ping", timestamp: 1 }];
 		const totals: number[] = [];
 		for (const text of ["", "1", "2"]) {
 			if (text) turns.push({ role: "user", content: text, timestamp: turns.length + 1 });
-			const message = await streamCursor(grok47, transcript(turns), { apiKey: "test-key" }).result();
+			const message = await streamGrokBuild(grok47, transcript(turns), { apiKey: "test-key" }).result();
 			totals.push(message.usage.cost.total);
 			turns.push({
 				role: "assistant",
 				content: message.content,
-				api: "cursor-sdk",
-				provider: "cursor",
+				api: "grok-build-sdk",
+				provider: "grok-build",
 				model: grok47.id,
 				usage: message.usage,
 				stopReason: "stop",
@@ -773,25 +773,25 @@ describe("streamCursor", () => {
 
 		const turns: Array<{ role: "user"; content: string; timestamp: number } | {
 			role: "assistant";
-			content: Awaited<ReturnType<ReturnType<typeof streamCursor>["result"]>>["content"];
-			api: "cursor-sdk";
-			provider: "cursor";
+			content: Awaited<ReturnType<ReturnType<typeof streamGrokBuild>["result"]>>["content"];
+			api: "grok-build-sdk";
+			provider: "grok-build";
 			model: string;
-			usage: Awaited<ReturnType<ReturnType<typeof streamCursor>["result"]>>["usage"];
+			usage: Awaited<ReturnType<ReturnType<typeof streamGrokBuild>["result"]>>["usage"];
 			stopReason: "stop";
 			timestamp: number;
 		}> = [{ role: "user", content: "ping", timestamp: 1 }];
 		const totals: number[] = [];
 		for (const text of ["", "again"]) {
 			if (text) turns.push({ role: "user", content: text, timestamp: turns.length + 1 });
-			const message = await streamCursor(grok47, transcript(turns), { apiKey: "test-key" }).result();
+			const message = await streamGrokBuild(grok47, transcript(turns), { apiKey: "test-key" }).result();
 			expect(message.usage.cost.totalFromProvider).toBe(true);
 			totals.push(message.usage.cost.total);
 			turns.push({
 				role: "assistant",
 				content: message.content,
-				api: "cursor-sdk",
-				provider: "cursor",
+				api: "grok-build-sdk",
+				provider: "grok-build",
 				model: grok47.id,
 				usage: message.usage,
 				stopReason: "stop",
@@ -832,18 +832,18 @@ describe("streamCursor", () => {
 			[Symbol.asyncDispose]: async () => undefined,
 		});
 
-		const first = await streamCursor(grok47, transcript([
+		const first = await streamGrokBuild(grok47, transcript([
 			{ role: "user", content: "ping", timestamp: 1 },
 		]), { apiKey: "test-key" }).result();
 		expect(first.usage.cost.total, "first agent's catalog estimate").toBeCloseTo(3, 8);
 
-		const second = await streamCursor(grokB, transcript([
+		const second = await streamGrokBuild(grokB, transcript([
 			{ role: "user", content: "ping", timestamp: 1 },
 			{
 				role: "assistant",
 				content: first.content,
-				api: "cursor-sdk",
-				provider: "cursor",
+				api: "grok-build-sdk",
+				provider: "grok-build",
 				model: grok47.id,
 				usage: first.usage,
 				stopReason: "stop",
@@ -893,7 +893,7 @@ describe("streamCursor", () => {
 		});
 
 		const controller = new AbortController();
-		const firstResult = streamCursor(grok47, transcript([
+		const firstResult = streamGrokBuild(grok47, transcript([
 			{ role: "user", content: "ping", timestamp: 1 },
 		]), { apiKey: "test-key", signal: controller.signal }).result();
 		while (!getUsageStarted) await new Promise((resolve) => setTimeout(resolve, 5));
@@ -908,13 +908,13 @@ describe("streamCursor", () => {
 		});
 		await new Promise((resolve) => setTimeout(resolve, 20));
 
-		const second = await streamCursor(grok47, transcript([
+		const second = await streamGrokBuild(grok47, transcript([
 			{ role: "user", content: "ping", timestamp: 1 },
 			{
 				role: "assistant",
 				content: first.content,
-				api: "cursor-sdk",
-				provider: "cursor",
+				api: "grok-build-sdk",
+				provider: "grok-build",
 				model: grok47.id,
 				usage: first.usage,
 				stopReason: "aborted",

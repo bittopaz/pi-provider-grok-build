@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { model, transcript } from "./cursor-stream-harness.js";
+import { model, transcript } from "./grok-build-stream-harness.js";
 
 const sdk = vi.hoisted(() => ({ create: vi.fn(), storeDirs: [] as string[] }));
 
@@ -14,18 +14,18 @@ vi.mock("@cursor/sdk", () => ({
 	},
 }));
 
-import { resetCursorSession, setCursorToolSource, streamCursor } from "../src/cursor-provider.js";
-import { setCursorIsolateHost } from "../src/cursor-isolate.js";
-import { createInProcessIsolateHost } from "../src/cursor-isolate-inprocess.js";
+import { resetGrokBuildSession, setGrokBuildToolSource, streamGrokBuild } from "../src/grok-build-provider.js";
+import { setGrokBuildIsolateHost } from "../src/grok-build-isolate.js";
+import { createInProcessIsolateHost } from "../src/grok-build-isolate-inprocess.js";
 
-setCursorIsolateHost(createInProcessIsolateHost());
+setGrokBuildIsolateHost(createInProcessIsolateHost());
 
 // Regression tests for the empty-argument rejection and the step's announced tool count.
 // Probes A, C through L come from an adversarial review of the rejected-call accounting.
 // Probe A originally awaited a parked promise no single-call mock can resolve; the delivery
 // assertions stand on their own. Probe B (a rejection before step-started counting toward the
 // set) was dropped: its event prefix is identical to G's, which demands the opposite rule, and
-// every measured Cursor trace opens the step before any execute, while stepless segments are
+// every measured Grok Build trace opens the step before any execute, while stepless segments are
 // real, so G's rule is the one the code keeps.
 
 type Execute = (args: Record<string, unknown>, context: { toolCallId: string }) => Promise<unknown>;
@@ -43,7 +43,7 @@ const GREP = {
 const NEVER = { wait: () => new Promise<never>(() => undefined), cancel: async () => undefined };
 
 function useGrep() {
-	setCursorToolSource(() => [GREP]);
+	setGrokBuildToolSource(() => [GREP]);
 }
 
 function mockAgent(send: ReturnType<typeof vi.fn>) {
@@ -58,7 +58,7 @@ function mockAgent(send: ReturnType<typeof vi.fn>) {
 }
 
 function turn() {
-	return streamCursor(model, transcript([{ role: "user", content: "search", timestamp: 1 }]), {
+	return streamGrokBuild(model, transcript([{ role: "user", content: "search", timestamp: 1 }]), {
 		apiKey: "test-key",
 	}).result();
 }
@@ -73,8 +73,8 @@ describe("empty-args rejection and the announced tool count", () => {
 	beforeEach(async () => {
 		sdk.create.mockReset();
 		sdk.storeDirs.length = 0;
-		setCursorToolSource(() => []);
-		await resetCursorSession();
+		setGrokBuildToolSource(() => []);
+		await resetGrokBuildSession();
 	});
 
 	it("delivers a valid sibling when the announced set of 1 holds a rejected call", async () => {

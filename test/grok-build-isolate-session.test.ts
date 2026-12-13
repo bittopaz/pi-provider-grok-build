@@ -3,10 +3,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
-import { setCursorIsolateHost } from "../src/cursor-isolate.js";
-import { createChildIsolateHost } from "../src/cursor-isolate-host.js";
-import { resetCursorSession, streamCursor } from "../src/cursor-provider.js";
-import { model, transcript } from "./cursor-stream-harness.js";
+import { setGrokBuildIsolateHost } from "../src/grok-build-isolate.js";
+import { createChildIsolateHost } from "../src/grok-build-isolate-host.js";
+import { resetGrokBuildSession, streamGrokBuild } from "../src/grok-build-provider.js";
+import { model, transcript } from "./grok-build-stream-harness.js";
 
 const fixturePath = fileURLToPath(new URL("./isolate-fixtures/child.mjs", import.meta.url));
 
@@ -34,10 +34,10 @@ describe("isolate session", () => {
 	let logDir: string | undefined;
 
 	afterEach(async () => {
-		delete process.env.PI_CURSOR_ISOLATE_FIXTURE;
-		delete process.env.PI_CURSOR_ISOLATE_SPAWN_LOG;
-		setCursorIsolateHost(undefined);
-		await resetCursorSession();
+		delete process.env.PI_GROK_BUILD_ISOLATE_FIXTURE;
+		delete process.env.PI_GROK_BUILD_ISOLATE_SPAWN_LOG;
+		setGrokBuildIsolateHost(undefined);
+		await resetGrokBuildSession();
 		if (logDir) await rm(logDir, { recursive: true, force: true });
 		logDir = undefined;
 	});
@@ -45,10 +45,10 @@ describe("isolate session", () => {
 	// Test fallback for the unforceable live wedge: a fixture child spins mid-turn,
 	// the turn fails, and the next turn runs on a fresh isolate.
 	it("fails a wedged turn and completes the next turn on a fresh isolate", async () => {
-		logDir = await mkdtemp(join(tmpdir(), "pi-cursor-spawn-log-"));
+		logDir = await mkdtemp(join(tmpdir(), "pi-grok-build-spawn-log-"));
 		const logPath = join(logDir, "pids");
-		process.env.PI_CURSOR_ISOLATE_SPAWN_LOG = logPath;
-		setCursorIsolateHost(createChildIsolateHost({
+		process.env.PI_GROK_BUILD_ISOLATE_SPAWN_LOG = logPath;
+		setGrokBuildIsolateHost(createChildIsolateHost({
 			scriptPath: fixturePath,
 			limits: {
 				pingMs: 40,
@@ -59,15 +59,15 @@ describe("isolate session", () => {
 			},
 		}));
 
-		process.env.PI_CURSOR_ISOLATE_FIXTURE = "session-wedge";
-		const wedged = await deadline(streamCursor(model, transcript([
+		process.env.PI_GROK_BUILD_ISOLATE_FIXTURE = "session-wedge";
+		const wedged = await deadline(streamGrokBuild(model, transcript([
 			{ role: "user", content: "wedge this turn", timestamp: 1 },
 		]), { apiKey: "test-key" }).result(), 8_000, "wedged turn");
 		expect(wedged.stopReason).toBe("error");
 		expect(wedged.errorMessage).toMatch(/fresh agent/);
 
-		process.env.PI_CURSOR_ISOLATE_FIXTURE = "session-ok";
-		const fresh = await deadline(streamCursor(model, transcript([
+		process.env.PI_GROK_BUILD_ISOLATE_FIXTURE = "session-ok";
+		const fresh = await deadline(streamGrokBuild(model, transcript([
 			{ role: "user", content: "try again", timestamp: 2 },
 		]), { apiKey: "test-key" }).result(), 8_000, "fresh turn");
 		expect(fresh.stopReason).toBe("stop");

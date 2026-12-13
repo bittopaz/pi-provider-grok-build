@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { model, transcript } from "./cursor-stream-harness.js";
+import { model, transcript } from "./grok-build-stream-harness.js";
 
 const sdk = vi.hoisted(() => ({
 	create: vi.fn(),
@@ -18,11 +18,11 @@ vi.mock("@cursor/sdk", () => ({
 	},
 }));
 
-import { resetCursorSession, setCursorToolSource, streamCursor } from "../src/cursor-provider.js";
-import { setCursorIsolateHost } from "../src/cursor-isolate.js";
-import { createInProcessIsolateHost } from "../src/cursor-isolate-inprocess.js";
+import { resetGrokBuildSession, setGrokBuildToolSource, streamGrokBuild } from "../src/grok-build-provider.js";
+import { setGrokBuildIsolateHost } from "../src/grok-build-isolate.js";
+import { createInProcessIsolateHost } from "../src/grok-build-isolate-inprocess.js";
 
-setCursorIsolateHost(createInProcessIsolateHost());
+setGrokBuildIsolateHost(createInProcessIsolateHost());
 
 type ToolResult = { content?: { type: string; text?: string }[]; isError?: boolean };
 type Exec = (args: Record<string, unknown>, context: { toolCallId?: string }) => Promise<ToolResult>;
@@ -69,12 +69,12 @@ describe("missing required fields after translation", () => {
 	beforeEach(async () => {
 		sdk.create.mockReset();
 		sdk.storeDirs.length = 0;
-		setCursorToolSource(() => []);
-		await resetCursorSession();
+		setGrokBuildToolSource(() => []);
+		await resetGrokBuildSession();
 	});
 
 	it("answers a write that has path and no content without sending the call to Pi", async () => {
-		setCursorToolSource(() => [WRITE]);
+		setGrokBuildToolSource(() => [WRITE]);
 		let rejected: Promise<ToolResult> | undefined;
 		const send = vi.fn(async (_text: string, options: SendOptions) => {
 			const execute = options.local?.customTools?.write?.execute;
@@ -88,7 +88,7 @@ describe("missing required fields after translation", () => {
 		});
 		finishedAgent(send);
 
-		const message = await streamCursor(model, transcript([
+		const message = await streamGrokBuild(model, transcript([
 			{ role: "user", content: "write the file", timestamp: 1 },
 		]), { apiKey: "test-key" }).result();
 
@@ -104,7 +104,7 @@ describe("missing required fields after translation", () => {
 	});
 
 	it("parks an edit whose hunks carry path and delivers one call per file", async () => {
-		setCursorToolSource(() => [EDIT]);
+		setGrokBuildToolSource(() => [EDIT]);
 		const send = vi.fn(async (_text: string, options: SendOptions) => {
 			const execute = options.local?.customTools?.edit?.execute;
 			if (!execute) throw new Error("expected an edit custom tool");
@@ -121,7 +121,7 @@ describe("missing required fields after translation", () => {
 		});
 		finishedAgent(send);
 
-		const message = await streamCursor(model, transcript([
+		const message = await streamGrokBuild(model, transcript([
 			{ role: "user", content: "edit both files", timestamp: 1 },
 		]), { apiKey: "test-key" }).result();
 
@@ -149,7 +149,7 @@ describe("missing required fields after translation", () => {
 	});
 
 	it("keeps the empty-delivery error that tells the model where to put the parameters", async () => {
-		setCursorToolSource(() => [WRITE]);
+		setGrokBuildToolSource(() => [WRITE]);
 		let rejected: Promise<ToolResult> | undefined;
 		const send = vi.fn(async (_text: string, options: SendOptions) => {
 			const execute = options.local?.customTools?.write?.execute;
@@ -165,7 +165,7 @@ describe("missing required fields after translation", () => {
 		});
 		finishedAgent(send);
 
-		const message = await streamCursor(model, transcript([
+		const message = await streamGrokBuild(model, transcript([
 			{ role: "user", content: "write the file", timestamp: 1 },
 		]), { apiKey: "test-key" }).result();
 
@@ -179,7 +179,7 @@ describe("missing required fields after translation", () => {
 	});
 
 	it("parks a partial call when the schema lists no required fields", async () => {
-		setCursorToolSource(() => [{
+		setGrokBuildToolSource(() => [{
 			name: "note",
 			description: "Leave a note",
 			inputSchema: {
@@ -198,7 +198,7 @@ describe("missing required fields after translation", () => {
 		});
 		finishedAgent(send);
 
-		const message = await streamCursor(model, transcript([
+		const message = await streamGrokBuild(model, transcript([
 			{ role: "user", content: "note it", timestamp: 1 },
 		]), { apiKey: "test-key" }).result();
 

@@ -4,8 +4,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
-import { IsolateUnavailableError, type CursorIsolate, type IsolateClocks } from "../src/cursor-isolate.js";
-import { createChildIsolateHost, type IsolateLaunch } from "../src/cursor-isolate-host.js";
+import { IsolateUnavailableError, type GrokBuildIsolate, type IsolateClocks } from "../src/grok-build-isolate.js";
+import { createChildIsolateHost, type IsolateLaunch } from "../src/grok-build-isolate-host.js";
 
 const fixturePath = fileURLToPath(new URL("./isolate-fixtures/child.mjs", import.meta.url));
 const model = { id: "m" };
@@ -35,11 +35,11 @@ function deadline<T>(promise: Promise<T>, ms: number, label: string): Promise<T>
 }
 
 function hostFor(mode: string, limits: IsolateLaunch["limits"] = fast) {
-	process.env.PI_CURSOR_ISOLATE_FIXTURE = mode;
+	process.env.PI_GROK_BUILD_ISOLATE_FIXTURE = mode;
 	return createChildIsolateHost({ scriptPath: fixturePath, limits });
 }
 
-async function acquire(mode: string, limits?: IsolateLaunch["limits"]): Promise<CursorIsolate> {
+async function acquire(mode: string, limits?: IsolateLaunch["limits"]): Promise<GrokBuildIsolate> {
 	return deadline(hostFor(mode, limits).acquire({
 		apiKey: "test-key",
 		model,
@@ -52,27 +52,27 @@ function isExit(value: unknown): value is { code: number | null; signal: NodeJS.
 	return typeof value === "object" && value !== null && "code" in value && "signal" in value;
 }
 
-async function exited(isolate: CursorIsolate) {
+async function exited(isolate: GrokBuildIsolate) {
 	if (!("exited" in isolate)) throw new Error("isolate has no exit status");
 	const status = await deadline(Promise.resolve(isolate.exited), 8_000, "exit");
 	if (!isExit(status)) throw new Error("exit status missing code and signal");
 	return status;
 }
 
-async function release(isolate: CursorIsolate | undefined) {
+async function release(isolate: GrokBuildIsolate | undefined) {
 	if (!isolate) return;
 	isolate.kill("test-cleanup");
 	await isolate.dispose();
 	await isolate.exited.catch(() => undefined);
 }
 
-let held: CursorIsolate | undefined;
+let held: GrokBuildIsolate | undefined;
 
 afterEach(async () => {
 	const isolate = held;
 	held = undefined;
-	delete process.env.PI_CURSOR_ISOLATE_FIXTURE;
-	delete process.env.PI_CURSOR_ISOLATE_PID_FILE;
+	delete process.env.PI_GROK_BUILD_ISOLATE_FIXTURE;
+	delete process.env.PI_GROK_BUILD_ISOLATE_PID_FILE;
 	await release(isolate);
 });
 
@@ -131,9 +131,9 @@ describe("child isolate host", () => {
 	});
 
 	it("fails boot when the child never becomes ready", async () => {
-		const dir = await mkdtemp(join(tmpdir(), "pi-cursor-pid-"));
+		const dir = await mkdtemp(join(tmpdir(), "pi-grok-build-pid-"));
 		const pidFile = join(dir, "pid");
-		process.env.PI_CURSOR_ISOLATE_PID_FILE = pidFile;
+		process.env.PI_GROK_BUILD_ISOLATE_PID_FILE = pidFile;
 		try {
 			const error = await deadline(
 				acquire("never-ready", { ...fast, bootMs: 200 }).then(() => undefined, (caught: unknown) => caught),
@@ -183,7 +183,7 @@ describe("child isolate host", () => {
 
 	it("keeps the api key out of argv and env", async () => {
 		const secret = `cursor-iso-secret-${crypto.randomUUID()}`;
-		process.env.PI_CURSOR_ISOLATE_FIXTURE = "apikey";
+		process.env.PI_GROK_BUILD_ISOLATE_FIXTURE = "apikey";
 		const isolate = await deadline(createChildIsolateHost({ scriptPath: fixturePath, limits: fast }).acquire({
 			apiKey: secret,
 			model,

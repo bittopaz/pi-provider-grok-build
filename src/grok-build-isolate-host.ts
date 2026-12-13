@@ -10,9 +10,9 @@ import {
 	currentIsolateClocks,
 	parseChildMessage,
 	type ChildToParent,
-	type CursorIsolate,
-	type CursorIsolateHost,
-	type CursorIsolateRun,
+	type GrokBuildIsolate,
+	type GrokBuildIsolateHost,
+	type GrokBuildIsolateRun,
 	type IsolateClocks,
 	type IsolateDeathReason,
 	type IsolateEvent,
@@ -21,8 +21,8 @@ import {
 	type IsolateToolSpec,
 	type ParentToChild,
 	type SteerOutcome,
-} from "./cursor-isolate.js";
-import { createIsolateSupervisor, type IsolateSupervisor } from "./cursor-isolate-supervisor.js";
+} from "./grok-build-isolate.js";
+import { createIsolateSupervisor, type IsolateSupervisor } from "./grok-build-isolate-supervisor.js";
 
 export type IsolateLaunch = {
 	scriptPath?: string;
@@ -45,18 +45,18 @@ type RunSlot = {
 	id: string;
 	settled?: RunResult;
 	waiters: RunWaiter[];
-	proxy: CursorIsolateRun;
+	proxy: GrokBuildIsolateRun;
 };
 
 type ExitStatus = { code: number | null; signal: NodeJS.Signals | null };
 
 const childStdio: ["ignore", "ignore", "ignore", "ipc"] = ["ignore", "ignore", "ignore", "ipc"];
 
-export function createChildIsolateHost(launch: IsolateLaunch = {}): CursorIsolateHost {
+export function createChildIsolateHost(launch: IsolateLaunch = {}): GrokBuildIsolateHost {
 	const clocks = currentIsolateClocks(launch.limits);
-	const scriptPath = launch.scriptPath ?? fileURLToPath(new URL("./cursor-isolate-child.js", import.meta.url));
+	const scriptPath = launch.scriptPath ?? fileURLToPath(new URL("./grok-build-isolate-child.js", import.meta.url));
 	const execPath = launch.execPath ?? process.execPath;
-	const storePrefix = launch.storePrefix ?? "pi-cursor-";
+	const storePrefix = launch.storePrefix ?? "pi-grok-build-";
 	return {
 		acquire: (init) => startIsolate({ scriptPath, execPath, storePrefix, clocks, init }),
 	};
@@ -68,7 +68,7 @@ async function startIsolate(launch: {
 	storePrefix: string;
 	clocks: IsolateClocks;
 	init: IsolateInit;
-}): Promise<CursorIsolate> {
+}): Promise<GrokBuildIsolate> {
 	const storeDir = await mkdtemp(join(tmpdir(), launch.storePrefix));
 	let child: ChildProcess;
 	try {
@@ -90,7 +90,7 @@ function childEnvironment(): NodeJS.ProcessEnv {
 	return env;
 }
 
-function bindChild(child: ChildProcess, storeDir: string, clocks: IsolateClocks, init: IsolateInit): Promise<CursorIsolate> {
+function bindChild(child: ChildProcess, storeDir: string, clocks: IsolateClocks, init: IsolateInit): Promise<GrokBuildIsolate> {
 	let death: IsolateUnavailableError | undefined;
 	let ready = false;
 	let disposing = false;
@@ -111,7 +111,7 @@ function bindChild(child: ChildProcess, storeDir: string, clocks: IsolateClocks,
 		resolveExited = resolve;
 	});
 	const bootTimer = setTimeout(() => {
-		die("boot", "Cursor agent isolate was not ready.");
+		die("boot", "Grok Build agent isolate was not ready.");
 	}, clocks.bootMs);
 
 	function die(reason: IsolateDeathReason, detail: string): void {
@@ -167,8 +167,8 @@ function bindChild(child: ChildProcess, storeDir: string, clocks: IsolateClocks,
 			waiters.set(message.id, { resolve, reject });
 			if (post(message)) return;
 			waiters.delete(message.id);
-			die(ready ? "crashed" : "boot", "Cursor agent isolate channel closed.");
-			reject(death ?? new IsolateUnavailableError("crashed", "Cursor agent isolate channel closed."));
+			die(ready ? "crashed" : "boot", "Grok Build agent isolate channel closed.");
+			reject(death ?? new IsolateUnavailableError("crashed", "Grok Build agent isolate channel closed."));
 		});
 	}
 
@@ -179,7 +179,7 @@ function bindChild(child: ChildProcess, storeDir: string, clocks: IsolateClocks,
 		waiter.resolve(message);
 	}
 
-	function materialize(runId: string, canSteer: boolean): CursorIsolateRun {
+	function materialize(runId: string, canSteer: boolean): GrokBuildIsolateRun {
 		const existing = runs.get(runId);
 		if (existing) return existing.proxy;
 		const slot: RunSlot = {
@@ -204,7 +204,7 @@ function bindChild(child: ChildProcess, storeDir: string, clocks: IsolateClocks,
 	function waitForRun(runId: string): Promise<RunResult> {
 		if (death) return Promise.reject(death);
 		const slot = runs.get(runId);
-		if (!slot) return Promise.reject(new Error("Cursor agent isolate run is gone."));
+		if (!slot) return Promise.reject(new Error("Grok Build agent isolate run is gone."));
 		if (slot.settled) return Promise.resolve(slot.settled);
 		return new Promise((resolve, reject) => {
 			slot.waiters.push({ resolve, reject });
@@ -244,13 +244,13 @@ function bindChild(child: ChildProcess, storeDir: string, clocks: IsolateClocks,
 			}
 		});
 		if (timer) clearTimeout(timer);
-		if (outcome === "timeout" && !death) die("wedged", "Cursor agent isolate did not acknowledge cancel.");
+		if (outcome === "timeout" && !death) die("wedged", "Grok Build agent isolate did not acknowledge cancel.");
 	}
 
 	async function steerRun(runId: string, text: string): Promise<SteerOutcome> {
 		if (death) throw death;
 		const reply = await rpc({ kind: "steer", id: randomUUID(), runId, text });
-		if (reply.kind !== "steer-ack") throw new Error("Cursor agent isolate steer failed.");
+		if (reply.kind !== "steer-ack") throw new Error("Grok Build agent isolate steer failed.");
 		if (reply.outcome === "queued") {
 			return reply.runId ? { outcome: "queued", run: materialize(reply.runId, true) } : { outcome: "queued" };
 		}
@@ -270,7 +270,7 @@ function bindChild(child: ChildProcess, storeDir: string, clocks: IsolateClocks,
 				post({ kind: "ping", id: randomUUID(), seq });
 			},
 			onKill() {
-				die("wedged", "Cursor agent isolate stopped answering.");
+				die("wedged", "Grok Build agent isolate stopped answering.");
 			},
 		});
 		supervisor.start();
@@ -280,7 +280,7 @@ function bindChild(child: ChildProcess, storeDir: string, clocks: IsolateClocks,
 		if (death) return;
 		const message = parseChildMessage(raw);
 		if (!message) {
-			die("protocol", "Cursor agent isolate sent an unrecognized frame.");
+			die("protocol", "Grok Build agent isolate sent an unrecognized frame.");
 			return;
 		}
 		if (message.kind === "ready") {
@@ -346,7 +346,7 @@ function bindChild(child: ChildProcess, storeDir: string, clocks: IsolateClocks,
 		);
 	}
 
-	const isolate: CursorIsolate = {
+	const isolate: GrokBuildIsolate = {
 		storeDir,
 		exited,
 		async send(message, options) {
@@ -360,7 +360,7 @@ function bindChild(child: ChildProcess, storeDir: string, clocks: IsolateClocks,
 				model: options.model,
 				tools: toolSpecs(options.customTools),
 			});
-			if (reply.kind !== "sent") throw new Error("Cursor agent isolate send failed.");
+			if (reply.kind !== "sent") throw new Error("Grok Build agent isolate send failed.");
 			return materialize(reply.runId, reply.canSteer);
 		},
 		async getUsage() {
@@ -415,7 +415,7 @@ function bindChild(child: ChildProcess, storeDir: string, clocks: IsolateClocks,
 	function finishExit(status: ExitStatus): void {
 		if (exitStatus) return;
 		exitStatus = status;
-		if (!death) die(ready ? "crashed" : "boot", `Cursor agent isolate exited (${describeExit(status.code, status.signal)}).`);
+		if (!death) die(ready ? "crashed" : "boot", `Grok Build agent isolate exited (${describeExit(status.code, status.signal)}).`);
 		disposeFinish?.();
 		const settled = exitStatus;
 		void rm(storeDir, { recursive: true, force: true }).finally(() => resolveExited(settled));
@@ -430,7 +430,7 @@ function bindChild(child: ChildProcess, storeDir: string, clocks: IsolateClocks,
 	});
 	child.on("disconnect", () => {
 		if (death || disposing || exitStatus) return;
-		die(ready ? "crashed" : "boot", "Cursor agent isolate disconnected.");
+		die(ready ? "crashed" : "boot", "Grok Build agent isolate disconnected.");
 	});
 	child.on("exit", (code, signal) => {
 		finishExit({ code, signal });
@@ -446,7 +446,7 @@ function bindChild(child: ChildProcess, storeDir: string, clocks: IsolateClocks,
 		cwd: init.cwd,
 		storeDir,
 	}).then((reply) => {
-		if (reply.kind !== "ready") throw new IsolateUnavailableError("boot", "Cursor agent isolate did not become ready.");
+		if (reply.kind !== "ready") throw new IsolateUnavailableError("boot", "Grok Build agent isolate did not become ready.");
 		return isolate;
 	}).catch((error: unknown) => {
 		if (!death) die("boot", errorText(error));

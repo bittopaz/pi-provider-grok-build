@@ -5,7 +5,7 @@ description: "Check the footer for calls whose input is 0 or 5, output is 0 or 2
 
 # Footer cost
 
-Pi sums `usage.cost.total` across assistant messages. This check prices every call in a fixed bound through `streamCursor`. Input is 0 or 5. Output is 0 or 2. Cache read is 0 or 5. Cache write is 0 or 5. A call is included only when its cache fits in the input, so those tokens are subtracted from input and are not priced twice.
+Pi sums `usage.cost.total` across assistant messages. This check prices every call in a fixed bound through `streamGrokBuild`. Input is 0 or 5. Output is 0 or 2. Cache read is 0 or 5. Cache write is 0 or 5. A call is included only when its cache fits in the input, so those tokens are subtracted from input and are not priced twice.
 
 The shapes are one reply, a tool split, and a second turn. Cache tokens that do not fit in the input are `verify-turn-cost`, not this bound.
 

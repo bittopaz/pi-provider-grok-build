@@ -1,17 +1,17 @@
 ---
 name: same-step-tools
-description: "Prove that a custom tool call starting while a Cursor model step is open is delivered with that step, not rejected as late. Use when editing scheduleFlush, step-started, step-completed, or the closed-sink path in customTools."
+description: "Prove that a custom tool call starting while a Grok Build model step is open is delivered with that step, not rejected as late. Use when editing scheduleFlush, step-started, step-completed, or the closed-sink path in customTools."
 ---
 
 # Same-step tools
 
-A custom tool call that starts while Cursor's model step is open stays parked until `step-completed` delivers it. The check fails if the quiet timer delivers that step early and a later call is rejected.
+A custom tool call that starts while Grok Build's model step is open stays parked until `step-completed` delivers it. The check fails if the quiet timer delivers that step early and a later call is rejected.
 
 The harm is a write that never runs. The model then reads the path, and the read returns ENOENT.
 
 ## When a change touches this
 
-Run the check when a change edits any of these in `src/cursor-session.ts`:
+Run the check when a change edits any of these in `src/grok-build-session.ts`:
 
 - `scheduleFlush`
 - the `step-started` and `step-completed` arms of `applyUpdate`
@@ -29,7 +29,7 @@ From the repo root, with Java 11 or later on `PATH`, or `JAVA` set to that binar
 
 The command downloads TLC 1.7.4 once, checks the jar's sha256, and refuses a different jar. It then does three things:
 
-1. `contract.mjs` reads `src/cursor-session.ts` and checks that the model still describes it.
+1. `contract.mjs` reads `src/grok-build-session.ts` and checks that the model still describes it.
 2. `model/SameStep.cfg` must pass. `TimerWaitsForStep` is true, matching the `stepOpen` guard.
 3. `model/SameStepBroken.cfg` must fail. That is the quiet timer delivering while the step is still open.
 
@@ -39,7 +39,7 @@ Read every TLC result with `/statechart`. Give it `model/SameStep.tla`, the conf
 
 ## What a failure means
 
-Replay the trace against `src/cursor-session.ts` before changing either the code or the model.
+Replay the trace against `src/grok-build-session.ts` before changing either the code or the model.
 
 - The contract names `hold` or `timer`, and the broken config fails. The code dropped the `stepOpen` guard. That is a bug. Do not weaken the property or the model to hide it, and do not change product code unless the user asks.
 - The contract names `start` or `complete`. `applyUpdate` no longer opens the step on `step-started` or delivers on `step-completed`. Read the function. If the behavior is the same and only the text moved, update `contract.mjs`. If a call can now be rejected while the step is open, treat it as a bug and say so.
@@ -75,7 +75,7 @@ The model is finite. These bounds are the scope, not a claim about larger steps:
 - `step-started` happens once, and only before the sink closes. `step-completed` happens once, from the open step.
 - `step-completed` is fair while the step is open. The quiet timer is fair once it is armed.
 - A call that arrives after `flushParks` closed the sink is the late error. That error is in the model. The property says it does not happen while the step is open.
-- The quiet timer still delivers a short set when Cursor sends no step events. That path is `.agents/skills/verify-turn-progress/`, not this check.
+- The quiet timer still delivers a short set when Grok Build sends no step events. That path is `.agents/skills/verify-turn-progress/`, not this check.
 - `run.wait` finishing the step, steer, abort, a split edit, and two overlapping provider calls are outside the model.
 
 A pass covers this model under those bounds. It does not cover the whole session.

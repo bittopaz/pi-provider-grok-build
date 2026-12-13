@@ -60,7 +60,7 @@ function roleLabel(message: UserMessage | AssistantMessage | ToolResultMessage):
 	return `Tool result (${message.toolName})`;
 }
 
-export function cursorPromptImages(messages: readonly Message[]): { data: string; mimeType: string }[] {
+export function grokBuildPromptImages(messages: readonly Message[]): { data: string; mimeType: string }[] {
 	const images: { data: string; mimeType: string }[] = [];
 	for (const message of messages) {
 		if (message.role !== "user" && message.role !== "toolResult") continue;
@@ -74,7 +74,7 @@ export function cursorPromptImages(messages: readonly Message[]): { data: string
 	return images;
 }
 
-export function cursorMessageMark(message: Message): string {
+export function grokBuildMessageMark(message: Message): string {
 	if (message.role === "system") return `system\n${getCurrentSystemPrompt([message])}`;
 	if (message.role === "toolResult") {
 		return `tool\n${message.toolCallId}\n${message.isError ? "error" : "ok"}\n${messageText(message)}`;
@@ -82,7 +82,7 @@ export function cursorMessageMark(message: Message): string {
 	return `${message.role}\n${messageText(message)}`;
 }
 
-export function cursorPendingUserText(messages: readonly Message[]): string {
+export function grokBuildPendingUserText(messages: readonly Message[]): string {
 	const parts: string[] = [];
 	for (const message of messages) {
 		if (message.role !== "user") continue;
@@ -94,7 +94,7 @@ export function cursorPendingUserText(messages: readonly Message[]): string {
 
 const REPLAY_CHARS_PER_TOKEN = 2;
 
-export function cursorReplayBudgetChars(contextWindow: number, maxOutputTokens: number): number {
+export function grokBuildReplayBudgetChars(contextWindow: number, maxOutputTokens: number): number {
 	if (contextWindow <= 0) return Number.POSITIVE_INFINITY;
 	const inputTokens = contextWindow > maxOutputTokens ? contextWindow - maxOutputTokens : contextWindow;
 	return inputTokens * REPLAY_CHARS_PER_TOKEN;
@@ -167,7 +167,7 @@ function fitReplay(system: string, blocks: readonly ReplayBlock[], maxChars: num
 	return joinReplay("", blocks.slice(requiredAt));
 }
 
-export function buildCursorPrompt(messages: readonly Message[], maxChars?: number): string {
+export function buildGrokBuildPrompt(messages: readonly Message[], maxChars?: number): string {
 	const { system, blocks } = replayBlocks(messages);
 	const full = joinReplay(system, blocks);
 	if (maxChars === undefined || !Number.isFinite(maxChars) || full.length <= maxChars) return full;

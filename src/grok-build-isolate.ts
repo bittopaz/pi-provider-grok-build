@@ -38,23 +38,23 @@ export type IsolateTool = {
 export type SteerOutcome =
 	| "complete_delivered"
 	| "revert_to_followup"
-	| { outcome: "queued"; run?: CursorIsolateRun };
+	| { outcome: "queued"; run?: GrokBuildIsolateRun };
 
-export type CursorIsolateRun = {
+export type GrokBuildIsolateRun = {
 	readonly id: string;
 	wait(): Promise<RunResult>;
 	cancel(): Promise<void>;
 	steer?(text: string): Promise<SteerOutcome>;
 };
 
-export type CursorIsolate = {
+export type GrokBuildIsolate = {
 	readonly storeDir: string;
 	readonly exited: Promise<{ code: number | null; signal: NodeJS.Signals | null }>;
 	send(message: string | SDKUserMessage, options: {
 		model: ModelSelection;
 		onDelta: (update: InteractionUpdate) => void;
 		customTools?: Record<string, IsolateTool>;
-	}): Promise<CursorIsolateRun>;
+	}): Promise<GrokBuildIsolateRun>;
 	getUsage(): Promise<AgentUsage | undefined>;
 	dispose(): Promise<void>;
 	kill(reason: string): void;
@@ -68,8 +68,8 @@ export type IsolateInit = {
 	cwd: string;
 };
 
-export type CursorIsolateHost = {
-	acquire(init: IsolateInit): Promise<CursorIsolate>;
+export type GrokBuildIsolateHost = {
+	acquire(init: IsolateInit): Promise<GrokBuildIsolate>;
 };
 
 export type IsolateClocks = {
@@ -117,10 +117,10 @@ export type ChildToParent =
 	| { kind: "disposed"; id: string }
 	| { kind: "cancel-ack"; id: string };
 
-let hostOverride: CursorIsolateHost | undefined;
+let hostOverride: GrokBuildIsolateHost | undefined;
 let clockOverrides: Partial<IsolateClocks> = {};
 let scriptOverride: string | undefined;
-let cached: CursorIsolateHost | undefined;
+let cached: GrokBuildIsolateHost | undefined;
 let warned = false;
 
 function resetProbeCache(): void {
@@ -128,16 +128,16 @@ function resetProbeCache(): void {
 	warned = false;
 }
 
-export function setCursorIsolateHost(host: CursorIsolateHost | undefined): void {
+export function setGrokBuildIsolateHost(host: GrokBuildIsolateHost | undefined): void {
 	hostOverride = host;
 }
 
-export function setCursorIsolateClocks(clocks: Partial<IsolateClocks>): void {
+export function setGrokBuildIsolateClocks(clocks: Partial<IsolateClocks>): void {
 	clockOverrides = { ...clocks };
 	resetProbeCache();
 }
 
-export function setCursorIsolateScript(scriptPath: string | undefined): void {
+export function setGrokBuildIsolateScript(scriptPath: string | undefined): void {
 	scriptOverride = scriptPath;
 	resetProbeCache();
 }
@@ -146,16 +146,16 @@ export function currentIsolateClocks(limits?: Partial<IsolateClocks>): IsolateCl
 	return { ...DEFAULT_ISOLATE_CLOCKS, ...clockOverrides, ...limits };
 }
 
-export function cursorIsolateHost(): CursorIsolateHost {
+export function grokBuildIsolateHost(): GrokBuildIsolateHost {
 	if (hostOverride) return hostOverride;
 	if (!cached) cached = createProbingHost();
 	return cached;
 }
 
-function createProbingHost(): CursorIsolateHost {
-	let selected: CursorIsolateHost | undefined;
-	let inflight: Promise<CursorIsolate> | undefined;
-	const host: CursorIsolateHost = {
+function createProbingHost(): GrokBuildIsolateHost {
+	let selected: GrokBuildIsolateHost | undefined;
+	let inflight: Promise<GrokBuildIsolate> | undefined;
+	const host: GrokBuildIsolateHost = {
 		acquire(init) {
 			if (selected) return selected.acquire(init);
 			if (inflight) {
@@ -164,7 +164,7 @@ function createProbingHost(): CursorIsolateHost {
 					() => host.acquire(init),
 				);
 			}
-			const box: { settled?: Promise<CursorIsolate> } = {};
+			const box: { settled?: Promise<GrokBuildIsolate> } = {};
 			const settled = chooseFirst(init).then((outcome) => {
 				if (outcome.host) selected = outcome.host;
 				return outcome.isolate;
@@ -179,8 +179,8 @@ function createProbingHost(): CursorIsolateHost {
 	return host;
 }
 
-async function chooseFirst(init: IsolateInit): Promise<{ host?: CursorIsolateHost; isolate: CursorIsolate }> {
-	const { createChildIsolateHost } = await import("./cursor-isolate-host.js");
+async function chooseFirst(init: IsolateInit): Promise<{ host?: GrokBuildIsolateHost; isolate: GrokBuildIsolate }> {
+	const { createChildIsolateHost } = await import("./grok-build-isolate-host.js");
 	const child = createChildIsolateHost({
 		limits: currentIsolateClocks(),
 		...(scriptOverride !== undefined ? { scriptPath: scriptOverride } : {}),
@@ -192,13 +192,13 @@ async function chooseFirst(init: IsolateInit): Promise<{ host?: CursorIsolateHos
 		if (!warned) {
 			warned = true;
 			const detail = error instanceof Error ? error.message : String(error);
-			console.warn(`Cursor agent isolate failed to start (${detail}). Falling back to an in-process agent. A wedged agent can freeze this process until the wrapper ceiling.`);
+			console.warn(`Grok Build agent isolate failed to start (${detail}). Falling back to an in-process agent. A wedged agent can freeze this process until the wrapper ceiling.`);
 		}
 		// Only a successful child probe is cached. This acquire falls back, and the
 		// next acquire tries a child again. A broken spawn mechanism costs one
 		// failed probe (<= bootMs) per acquire. If the fallback also fails, the
 		// caller sees the boot error, which says the session can retry.
-		const { createInProcessIsolateHost } = await import("./cursor-isolate-inprocess.js");
+		const { createInProcessIsolateHost } = await import("./grok-build-isolate-inprocess.js");
 		try {
 			const isolate = await createInProcessIsolateHost().acquire(init);
 			return { isolate };

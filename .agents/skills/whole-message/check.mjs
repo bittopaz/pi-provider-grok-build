@@ -10,7 +10,7 @@ const model = join(here, "model");
 const spec = join(model, "WholeMessage.tla");
 const jarUrl = "https://github.com/tlaplus/tlaplus/releases/download/v1.7.4/tla2tools.jar";
 const jarSha = "936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88";
-const jar = join(tmpdir(), "pi-cursor-tlc-1.7.4", "tla2tools.jar");
+const jar = join(tmpdir(), "pi-grok-build-tlc-1.7.4", "tla2tools.jar");
 
 const good = "WholeMessage.cfg";
 const broken = "WholeMessageBroken.cfg";
@@ -56,7 +56,7 @@ function ensureJar() {
 }
 
 function runTlc(config) {
-  const dir = join(tmpdir(), `pi-cursor-tlc-${config.replace(/\W/g, "")}-${process.pid}`);
+  const dir = join(tmpdir(), `pi-grok-build-tlc-${config.replace(/\W/g, "")}-${process.pid}`);
   rmSync(dir, { recursive: true, force: true });
   mkdirSync(dir, { recursive: true });
   const result = spawnSync(

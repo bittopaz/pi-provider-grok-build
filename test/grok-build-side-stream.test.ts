@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { assistant, model, transcript } from "./cursor-stream-harness.js";
+import { assistant, model, transcript } from "./grok-build-stream-harness.js";
 
 const sdk = vi.hoisted(() => ({
 	create: vi.fn(),
@@ -14,11 +14,11 @@ vi.mock("@cursor/sdk", () => ({
 	},
 }));
 
-import { resetCursorSession, setCursorSessionId, setCursorToolSource, streamCursor } from "../src/cursor-provider.js";
-import { setCursorIsolateHost } from "../src/cursor-isolate.js";
-import { createInProcessIsolateHost } from "../src/cursor-isolate-inprocess.js";
+import { resetGrokBuildSession, setGrokBuildSessionId, setGrokBuildToolSource, streamGrokBuild } from "../src/grok-build-provider.js";
+import { setGrokBuildIsolateHost } from "../src/grok-build-isolate.js";
+import { createInProcessIsolateHost } from "../src/grok-build-isolate-inprocess.js";
 
-setCursorIsolateHost(createInProcessIsolateHost());
+setGrokBuildIsolateHost(createInProcessIsolateHost());
 
 const SESSION = { apiKey: "test-key", sessionId: "session-1" } as const;
 
@@ -63,13 +63,13 @@ type SendOptions = {
 describe("one-off streams outside the session", () => {
 	beforeEach(async () => {
 		sdk.create.mockReset();
-		setCursorToolSource(() => []);
-		await resetCursorSession();
-		setCursorSessionId("session-1");
+		setGrokBuildToolSource(() => []);
+		await resetGrokBuildSession();
+		setGrokBuildSessionId("session-1");
 	});
 
 	it("runs on its own agent with no tools", async () => {
-		setCursorToolSource(() => [readSpec]);
+		setGrokBuildToolSource(() => [readSpec]);
 		const send = vi.fn(async (_text: string, _options?: SendOptions) => ({
 			wait: async () => ({ status: "finished" as const, result: "A Name" }),
 			cancel: async () => undefined,
@@ -80,7 +80,7 @@ describe("one-off streams outside the session", () => {
 			[Symbol.asyncDispose]: async () => undefined,
 		});
 
-		const message = await streamCursor(model, transcript([
+		const message = await streamGrokBuild(model, transcript([
 			{ role: "user", content: "Name this session", timestamp: 1 },
 		]), { apiKey: "test-key", reasoning: "minimal" }).result();
 
@@ -106,7 +106,7 @@ describe("one-off streams outside the session", () => {
 			},
 		});
 
-		const message = await streamCursor(model, transcript([
+		const message = await streamGrokBuild(model, transcript([
 			{ role: "user", content: "Name this session", timestamp: 1 },
 		]), { apiKey: "test-key" }).result();
 
@@ -129,13 +129,13 @@ describe("one-off streams outside the session", () => {
 		sdk.create.mockResolvedValueOnce({ send: sessionSend, getUsage: usageOf, [Symbol.asyncDispose]: async () => undefined });
 		sdk.create.mockResolvedValueOnce({ send: sideSend, getUsage: usageOf, [Symbol.asyncDispose]: async () => undefined });
 
-		await streamCursor(model, transcript([
+		await streamGrokBuild(model, transcript([
 			{ role: "user", content: "first turn", timestamp: 1 },
 		]), SESSION).result();
-		await streamCursor(model, transcript([
+		await streamGrokBuild(model, transcript([
 			{ role: "user", content: "Name this session", timestamp: 2 },
 		]), { apiKey: "test-key", reasoning: "minimal" }).result();
-		const second = await streamCursor(model, transcript([
+		const second = await streamGrokBuild(model, transcript([
 			{ role: "user", content: "first turn", timestamp: 1 },
 			assistant("ok"),
 			{ role: "user", content: "second turn", timestamp: 3 },
@@ -154,7 +154,7 @@ describe("one-off streams outside the session", () => {
 			return { wait: async () => ({ status: "finished" as const, result: "ok" }), cancel: async () => undefined };
 		});
 		sdk.create.mockResolvedValueOnce({ send: sessionSend, getUsage: usageOf, [Symbol.asyncDispose]: async () => undefined });
-		await streamCursor(model, transcript([
+		await streamGrokBuild(model, transcript([
 			{ role: "user", content: "first turn", timestamp: 1 },
 		]), SESSION).result();
 
@@ -167,12 +167,12 @@ describe("one-off streams outside the session", () => {
 		}));
 		sdk.create.mockResolvedValueOnce({ send: namingSend, getUsage: usageOf, [Symbol.asyncDispose]: async () => undefined });
 		const controller = new AbortController();
-		const namingResult = streamCursor(model, transcript([
+		const namingResult = streamGrokBuild(model, transcript([
 			{ role: "user", content: "Name this session", timestamp: 2 },
 		]), { apiKey: "test-key", reasoning: "minimal", signal: controller.signal }).result();
 		await vi.waitFor(() => expect(namingSend).toHaveBeenCalled());
 
-		const second = await streamCursor(model, transcript([
+		const second = await streamGrokBuild(model, transcript([
 			{ role: "user", content: "first turn", timestamp: 1 },
 			assistant("ok"),
 			{ role: "user", content: "second turn", timestamp: 3 },
@@ -187,7 +187,7 @@ describe("one-off streams outside the session", () => {
 	});
 
 	it("leaves the session's parked tool call for the session to resolve", async () => {
-		setCursorToolSource(() => [readSpec]);
+		setGrokBuildToolSource(() => [readSpec]);
 		let execPromise: Promise<unknown> | undefined;
 		const sessionSend = vi.fn(async (_text: string, options?: SendOptions) => {
 			const tools = options?.local?.customTools as Record<string, { execute: (args: Record<string, unknown>, context: { toolCallId: string }) => Promise<unknown> }> | undefined;
@@ -199,7 +199,7 @@ describe("one-off streams outside the session", () => {
 		});
 		sdk.create.mockResolvedValueOnce({ send: sessionSend, getUsage: usageOf, [Symbol.asyncDispose]: async () => undefined });
 
-		const first = await streamCursor(model, transcript([
+		const first = await streamGrokBuild(model, transcript([
 			{ role: "user", content: "read the notes", timestamp: 1 },
 		]), SESSION).result();
 		expect(first.stopReason).toBe("toolUse");
@@ -209,7 +209,7 @@ describe("one-off streams outside the session", () => {
 			cancel: async () => undefined,
 		}));
 		sdk.create.mockResolvedValueOnce({ send: sideSend, getUsage: usageOf, [Symbol.asyncDispose]: async () => undefined });
-		const naming = await streamCursor(model, transcript([
+		const naming = await streamGrokBuild(model, transcript([
 			{ role: "user", content: "Name this session", timestamp: 2 },
 		]), { apiKey: "test-key", reasoning: "minimal" }).result();
 		expect(naming.stopReason).toBe("stop");
@@ -221,7 +221,7 @@ describe("one-off streams outside the session", () => {
 
 		// The session's next turn, carrying the tool result, resolves the park on
 		// the same warm agent without rebuilding it.
-		void streamCursor(model, transcript([
+		void streamGrokBuild(model, transcript([
 			{ role: "user", content: "read the notes", timestamp: 1 },
 			{
 				role: "toolResult",
@@ -239,7 +239,7 @@ describe("one-off streams outside the session", () => {
 	});
 
 	it("keeps the session path for a stream that names the session", async () => {
-		setCursorToolSource(() => [readSpec]);
+		setGrokBuildToolSource(() => [readSpec]);
 		const send = vi.fn(async (_text: string, _options?: SendOptions) => ({
 			wait: async () => ({ status: "finished" as const, result: "ok" }),
 			cancel: async () => undefined,
@@ -250,7 +250,7 @@ describe("one-off streams outside the session", () => {
 			[Symbol.asyncDispose]: async () => undefined,
 		});
 
-		const message = await streamCursor(model, transcript([
+		const message = await streamGrokBuild(model, transcript([
 			{ role: "user", content: "first turn", timestamp: 1 },
 		]), SESSION).result();
 

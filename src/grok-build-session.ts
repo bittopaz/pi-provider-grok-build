@@ -20,20 +20,20 @@ import {
 	type ToolResultMessage,
 	type Usage,
 } from "@earendil-works/pi-ai";
-import { cursorModelSelection } from "./cursor-models.js";
-import { logCursorToolArgs } from "./cursor-tool-args-debug.js";
-import { traceCursorTurn } from "./cursor-turn-trace.js";
-import { cursorToolResultText } from "./cursor-tool-result.js";
-import { cursorIsolateHost, type CursorIsolate, type CursorIsolateRun, type IsolateTool } from "./cursor-isolate.js";
-import { buildCursorPrompt, cursorMessageMark, cursorPendingUserText, cursorPromptImages, cursorReplayBudgetChars } from "./cursor-prompt.js";
+import { grokBuildModelSelection } from "./grok-build-models.js";
+import { logGrokBuildToolArgs } from "./grok-build-tool-args-debug.js";
+import { traceGrokBuildTurn } from "./grok-build-turn-trace.js";
+import { grokBuildToolResultText } from "./grok-build-tool-result.js";
+import { grokBuildIsolateHost, type GrokBuildIsolate, type GrokBuildIsolateRun, type IsolateTool } from "./grok-build-isolate.js";
+import { buildGrokBuildPrompt, grokBuildMessageMark, grokBuildPendingUserText, grokBuildPromptImages, grokBuildReplayBudgetChars } from "./grok-build-prompt.js";
 
-export const ABORTED = "Cursor request was aborted.";
+export const ABORTED = "Grok Build request was aborted.";
 
-const NO_REPLY_REWRITE = "Cursor ended its turn without a reply and started rewriting it; the run was cancelled so the session can retry.";
+const NO_REPLY_REWRITE = "Grok Build ended its turn without a reply and started rewriting it; the run was cancelled so the session can retry.";
 
-const TOOL_STORM_REWRITE = "Cursor ended its turn while a tool was running and started rewriting it; the run was cancelled so the session can retry.";
+const TOOL_STORM_REWRITE = "Grok Build ended its turn while a tool was running and started rewriting it; the run was cancelled so the session can retry.";
 
-export type CursorToolSpec = {
+export type GrokBuildToolSpec = {
 	name: string;
 	description: string;
 	inputSchema?: Record<string, SDKJsonValue>;
@@ -50,7 +50,7 @@ type Sink = {
 	answerStreamed: boolean;
 	// Live text streamed inside the current step. A step-started clears it.
 	stepHasAnswer: boolean;
-	// Cursor declared the turn over after this sink streamed its answer.
+	// Grok Build declared the turn over after this sink streamed its answer.
 	turnEnded: boolean;
 };
 
@@ -67,15 +67,15 @@ type Park = {
 };
 
 type Live = {
-	agent: CursorIsolate;
+	agent: GrokBuildIsolate;
 	storeDir: string;
 	key: string;
 	system: string;
 	seen: string[];
-	run?: CursorIsolateRun;
+	run?: GrokBuildIsolateRun;
 };
 
-export type CursorTurn = {
+export type GrokBuildTurn = {
 	stream: AssistantMessageEventStream;
 	partial: AssistantMessage;
 	model: Model<Api>;
@@ -85,7 +85,7 @@ export type CursorTurn = {
 	scrub: (text: string) => string;
 };
 
-let toolSource: () => CursorToolSpec[] = () => [];
+let toolSource: () => GrokBuildToolSpec[] = () => [];
 let live: Live | undefined;
 let sink: Sink | undefined;
 let driveToken = 0;
@@ -93,7 +93,7 @@ let flushTimer: ReturnType<typeof setTimeout> | undefined;
 let stallTimer: ReturnType<typeof setTimeout> | undefined;
 let silenceTimer: ReturnType<typeof setTimeout> | undefined;
 let expectedToolCount: number | undefined;
-// Cursor ended its turn while a delivered tool was still running and
+// Grok Build ended its turn while a delivered tool was still running and
 // continued the run on its own. The restart streams its deltas beside the
 // resumed call's, and no update names its generation, so the next turn must
 // not resume this run.
@@ -163,35 +163,35 @@ function flushHeldThinking(blocks: OpenBlocks): void {
 	}
 }
 
-export function setCursorToolSource(source: () => CursorToolSpec[]): void {
+export function setGrokBuildToolSource(source: () => GrokBuildToolSpec[]): void {
 	toolSource = source;
 }
 
 // The extension's session id, learned at session_start. Pi's agent loop names the
 // session on every session turn. A stream that names a different id, or none at
 // all once the id is known, runs outside the session.
-let cursorSessionId: string | undefined;
+let grokBuildSessionId: string | undefined;
 
-export function setCursorSessionId(id: string | undefined): void {
-	cursorSessionId = id !== undefined && id.trim().length > 0 ? id : undefined;
+export function setGrokBuildSessionId(id: string | undefined): void {
+	grokBuildSessionId = id !== undefined && id.trim().length > 0 ? id : undefined;
 }
 
-export function cursorStreamIsSide(options: SimpleStreamOptions | undefined): boolean {
-	return cursorSessionId !== undefined && options?.sessionId !== cursorSessionId;
+export function grokBuildStreamIsSide(options: SimpleStreamOptions | undefined): boolean {
+	return grokBuildSessionId !== undefined && options?.sessionId !== grokBuildSessionId;
 }
 
-export async function resetCursorSession(): Promise<void> {
-	rejectParks("Cursor agent was replaced.");
+export async function resetGrokBuildSession(): Promise<void> {
+	rejectParks("Grok Build agent was replaced.");
 	catalogDollarsEmitted = 0;
-	cursorSessionId = undefined;
+	grokBuildSessionId = undefined;
 	await dispose();
 }
 
-type SteerPlan = { kind: "keep" } | { kind: "switch"; run: CursorIsolateRun } | { kind: "followup" };
+type SteerPlan = { kind: "keep" } | { kind: "switch"; run: GrokBuildIsolateRun } | { kind: "followup" };
 
 const followUpSteer: SteerPlan = { kind: "followup" };
 
-async function planSteer(run: CursorIsolateRun | undefined, text: string): Promise<SteerPlan> {
+async function planSteer(run: GrokBuildIsolateRun | undefined, text: string): Promise<SteerPlan> {
 	if (!run?.steer) return followUpSteer;
 	try {
 		const outcome = await run.steer(text);
@@ -205,7 +205,7 @@ async function planSteer(run: CursorIsolateRun | undefined, text: string): Promi
 	}
 }
 
-async function resumeParked(turn: CursorTurn): Promise<void> {
+async function resumeParked(turn: GrokBuildTurn): Promise<void> {
 	openSink(turn);
 	watch(turn.options?.signal);
 	await turn.options?.onResponse?.({ status: 200, headers: {} }, turn.model);
@@ -214,9 +214,9 @@ async function resumeParked(turn: CursorTurn): Promise<void> {
 
 const DELTA_TYPES = new Set(["text-delta", "thinking-delta", "token-delta"]);
 
-export async function runCursorTurn(turn: CursorTurn): Promise<void> {
+export async function runGrokBuildTurn(turn: GrokBuildTurn): Promise<void> {
 	const signal = turn.options?.signal;
-	void traceCursorTurn("open", { model: turn.model.id });
+	void traceGrokBuildTurn("open", { model: turn.model.id });
 	try {
 		if (signal?.aborted) {
 			await failAborted(turn);
@@ -224,31 +224,31 @@ export async function runCursorTurn(turn: CursorTurn): Promise<void> {
 		}
 
 		const specs = toolSource();
-		const selection = cursorModelSelection(turn.model, turn.options?.reasoning);
+		const selection = grokBuildModelSelection(turn.model, turn.options?.reasoning);
 		const system = getCurrentSystemPrompt(turn.messages).trim();
 		const key = JSON.stringify({ selection, mcp: specs.length > 0, apiKey: turn.apiKey });
 		const matched = matchingResults(turn.messages);
 
 		const storming = !signal?.aborted && parks.size > 0 && stormedRun;
-		if (storming) void traceCursorTurn("storm-replay");
+		if (storming) void traceGrokBuildTurn("storm-replay");
 		if (parks.size > 0 && matched.length > 0 && !signal?.aborted && !storming) {
 			const lastResult = matched[matched.length - 1];
 			const cutoff = lastResult ? turn.messages.lastIndexOf(lastResult) : -1;
 			const after = cutoff >= 0 ? turn.messages.slice(cutoff + 1) : [];
-			const steer = cursorPendingUserText(after).trim();
+			const steer = grokBuildPendingUserText(after).trim();
 			if (!steer) {
-				void traceCursorTurn("resume");
+				void traceGrokBuildTurn("resume");
 				for (const message of matched) resolvePark(message);
 				await resumeParked(turn);
 				return;
 			}
 			const run = live?.run;
-			const images = cursorPromptImages(after.filter((message) => message.role === "user"));
+			const images = grokBuildPromptImages(after.filter((message) => message.role === "user"));
 			// The run accepts steer only after its tool promise settles. Waiting first deadlocks.
 			driveToken += 1;
 			for (const message of matched) resolvePark(message);
 			const steered = images.length === 0 ? await planSteer(run, steer) : followUpSteer;
-			void traceCursorTurn("steer", { kind: steered.kind });
+			void traceGrokBuildTurn("steer", { kind: steered.kind });
 			if (steered.kind === "keep") {
 				await resumeParked(turn);
 				if (run) startDrive(run, driveToken, turn);
@@ -272,7 +272,7 @@ export async function runCursorTurn(turn: CursorTurn): Promise<void> {
 		}
 
 		if (parks.size > 0) {
-			rejectParks(signal?.aborted ? ABORTED : storming ? TOOL_STORM_REWRITE : "Cursor tool call was abandoned.");
+			rejectParks(signal?.aborted ? ABORTED : storming ? TOOL_STORM_REWRITE : "Grok Build tool call was abandoned.");
 			await dispose();
 			if (signal?.aborted) {
 				await failAborted(turn);
@@ -288,31 +288,31 @@ export async function runCursorTurn(turn: CursorTurn): Promise<void> {
 		if (!continuation) {
 			await dispose();
 			usageModel = turn.model;
-			void traceCursorTurn("create-start");
+			void traceGrokBuildTurn("create-start");
 			live = await createLive(turn.apiKey, selection, specs.length > 0, key, system);
 			watchIsolate(live);
-			void traceCursorTurn("create-end");
+			void traceGrokBuildTurn("create-end");
 		}
 		const agent = live;
 		if (!agent) return;
 
 		const pending = turn.messages.slice(agent.seen.length);
 		const prompt = continuation
-			? cursorPendingUserText(pending)
-			: buildCursorPrompt(turn.messages, cursorReplayBudgetChars(turn.model.contextWindow, turn.model.maxTokens));
+			? grokBuildPendingUserText(pending)
+			: buildGrokBuildPrompt(turn.messages, grokBuildReplayBudgetChars(turn.model.contextWindow, turn.model.maxTokens));
 		if (continuation && prompt.trim() === "") {
-			fail(turn, "Cursor has no new user text.");
+			fail(turn, "Grok Build has no new user text.");
 			return;
 		}
 
 		const replaced = await turn.options?.onPayload?.({ text: prompt }, turn.model);
 		const text = promptText(replaced, prompt);
 		const imageSource = continuation ? pending.filter((message) => message.role === "user") : turn.messages;
-		const images = cursorPromptImages(imageSource);
+		const images = grokBuildPromptImages(imageSource);
 		const message: string | SDKUserMessage = images.length > 0 ? { text, images } : text;
 		const current = openSink(turn);
 		watch(signal);
-		void traceCursorTurn("send-start");
+		void traceGrokBuildTurn("send-start");
 		const sent = await agent.agent.send(message, {
 			model: selection,
 			onDelta: (update) => {
@@ -325,7 +325,7 @@ export async function runCursorTurn(turn: CursorTurn): Promise<void> {
 			},
 			...(specs.length > 0 ? { customTools: customTools(specs, signal) } : {}),
 		});
-		void traceCursorTurn("send-end");
+		void traceGrokBuildTurn("send-end");
 		agent.run = sent;
 		agent.seen = remember(turn.messages);
 		if (signal?.aborted) {
@@ -356,7 +356,7 @@ export async function runCursorTurn(turn: CursorTurn): Promise<void> {
 // A call whose translated Pi arguments miss a required field never parks. An empty
 // delivery keeps the misnesting error. The check runs after translation, so an edit
 // whose hunks supply the path still parks.
-function rejectionForMissingRequired(spec: CursorToolSpec, args: Record<string, SDKJsonValue>): string | undefined {
+function rejectionForMissingRequired(spec: GrokBuildToolSpec, args: Record<string, SDKJsonValue>): string | undefined {
 	const required = spec.inputSchema?.required;
 	if (!Array.isArray(required)) return undefined;
 	const fields: string[] = [];
@@ -378,7 +378,7 @@ function rejectionForMissingRequired(spec: CursorToolSpec, args: Record<string, 
 	return `The ${spec.name} tool call is missing required parameter${missing.length > 1 ? "s" : ""}: ${missing.join(", ")}. Call it again with every required parameter inside the arguments object.`;
 }
 
-function customTools(specs: readonly CursorToolSpec[], signal: AbortSignal | undefined): Record<string, IsolateTool> {
+function customTools(specs: readonly GrokBuildToolSpec[], signal: AbortSignal | undefined): Record<string, IsolateTool> {
 	const tools: Record<string, IsolateTool> = {};
 	for (const spec of specs) {
 		tools[spec.name] = {
@@ -389,7 +389,7 @@ function customTools(specs: readonly CursorToolSpec[], signal: AbortSignal | und
 				if (namedId) {
 					const existing = parks.get(namedId);
 					if (existing) {
-						void traceCursorTurn("execute", { name: spec.name, late: false });
+						void traceGrokBuildTurn("execute", { name: spec.name, late: false });
 						scheduleFlush();
 						return existing.promise;
 					}
@@ -411,8 +411,8 @@ function customTools(specs: readonly CursorToolSpec[], signal: AbortSignal | und
 						if (namedId) answeredIds.add(namedId);
 						rejectedIds.add(rejectId);
 					}
-					void traceCursorTurn("execute", { name: spec.name, late: !sink || sink.closed, rejected: true });
-					void logCursorToolArgs({ toolCallId: rejectId, name: spec.name, raw: args, translated: {}, rejected: true });
+					void traceGrokBuildTurn("execute", { name: spec.name, late: !sink || sink.closed, rejected: true });
+					void logGrokBuildToolArgs({ toolCallId: rejectId, name: spec.name, raw: args, translated: {}, rejected: true });
 					resolveResult({
 						content: [{
 							type: "text",
@@ -425,14 +425,14 @@ function customTools(specs: readonly CursorToolSpec[], signal: AbortSignal | und
 					return promise;
 				}
 				if (!sink || sink.closed) {
-					void traceCursorTurn("execute", { name: spec.name, late: true });
+					void traceGrokBuildTurn("execute", { name: spec.name, late: true });
 					resolveResult({
-						content: [{ type: "text", text: "Cursor tool call arrived after its step was delivered." }],
+						content: [{ type: "text", text: "Grok Build tool call arrived after its step was delivered." }],
 						isError: true,
 					});
 					return promise;
 				}
-				void traceCursorTurn("execute", { name: spec.name, late: false });
+				void traceGrokBuildTurn("execute", { name: spec.name, late: false });
 				const id = namedId ?? randomUUID();
 				// A call parking under an id cancels that id's rejection credit, so one
 				// physical call counts once whether it parked or was rejected.
@@ -505,7 +505,7 @@ function combinedEditResult(ids: readonly string[], results: ReadonlyMap<string,
 		const text = message.content.flatMap((block) => block.type === "text" ? [block.text] : []).join("\n");
 		if (text.length > 0) texts.push(text);
 	}
-	const body = cursorToolResultText(texts.join("\n"));
+	const body = grokBuildToolResultText(texts.join("\n"));
 	if (failed) return { content: [{ type: "text", text: body.length > 0 ? body : "Tool failed." }], isError: true };
 	return body;
 }
@@ -514,7 +514,7 @@ function sdkResult(message: ToolResultMessage): SDKCustomToolResult {
 	const blocks: SDKCustomToolContent[] = [];
 	for (const block of message.content) {
 		if (block.type === "text" && block.text.length > 0) {
-			blocks.push({ type: "text", text: cursorToolResultText(block.text) });
+			blocks.push({ type: "text", text: grokBuildToolResultText(block.text) });
 		}
 		if (block.type === "image" && block.data.length > 0) {
 			blocks.push({ type: "image", data: block.data, mimeType: block.mimeType });
@@ -562,7 +562,7 @@ function settle(park: Park): boolean {
 const FLUSH_QUIET_MS = 100;
 const FLUSH_STALL_MS = 8_000;
 
-// A run can die without reporting a failure: the cursor-agent child exits or
+// A run can die without reporting a failure: the Grok Build agent child exits or
 // its transport drops mid-stream, `wait()` never settles, and no further
 // updates arrive. The open sink then leaves the turn waiting forever, which
 // hung the daily digest for tens of minutes with no sockets and no child
@@ -571,7 +571,7 @@ const FLUSH_STALL_MS = 8_000;
 export const RUN_SILENCE_MS = 120_000;
 let runSilenceMs = RUN_SILENCE_MS;
 
-export function setCursorRunSilenceMs(ms: number): void {
+export function setGrokBuildRunSilenceMs(ms: number): void {
 	runSilenceMs = ms;
 }
 
@@ -584,7 +584,7 @@ function armSilence(): void {
 		silenceTimer = undefined;
 		const current = sink;
 		if (!current || current.closed) return;
-		finishError(current, `Cursor run timed out: no updates for ${Math.round(runSilenceMs / 1000)}s. The run was killed and the agent disposed.`);
+		finishError(current, `Grok Build run timed out: no updates for ${Math.round(runSilenceMs / 1000)}s. The run was killed and the agent disposed.`);
 		void dispose();
 	}, runSilenceMs);
 }
@@ -675,10 +675,10 @@ function flushParks(): void {
 	const fresh = freshParks();
 	if (fresh.length === 0) return;
 	if (expectedToolCount !== undefined && expectedToolCount > 0 && fresh.length + rejectedIds.size < expectedToolCount) {
-		void traceCursorTurn("flush-held", { fresh: fresh.length, expected: expectedToolCount });
+		void traceGrokBuildTurn("flush-held", { fresh: fresh.length, expected: expectedToolCount });
 		return;
 	}
-	void traceCursorTurn("flush", { fresh: fresh.length });
+	void traceGrokBuildTurn("flush", { fresh: fresh.length });
 	clearFlushTimer();
 	expectedToolCount = undefined;
 	rejectedIds.clear();
@@ -694,14 +694,14 @@ function flushParks(): void {
 		if (tail !== undefined) {
 			last.text = last.text.slice(0, last.text.length - tail.length);
 			held.text = `${tail}${held.text}`;
-			void traceCursorTurn("tail-held", { kind: "text", chars: tail.length });
+			void traceGrokBuildTurn("tail-held", { kind: "text", chars: tail.length });
 		}
 	} else if (last?.type === "thinking") {
 		const tail = tornTail(last.thinking);
 		if (tail !== undefined) {
 			last.thinking = last.thinking.slice(0, last.thinking.length - tail.length);
 			holdThinking(tail);
-			void traceCursorTurn("tail-held", { kind: "thinking", chars: tail.length });
+			void traceGrokBuildTurn("tail-held", { kind: "thinking", chars: tail.length });
 		}
 	}
 	// The Pi stream closes on toolUse while wait() stays open. The next provider call resolves these parks.
@@ -716,7 +716,7 @@ function flushParks(): void {
 		}
 		calls.forEach((toolArguments, index) => {
 			const id = ids[index] ?? park.id;
-			void logCursorToolArgs({ toolCallId: id, name: park.name, raw: park.args, translated: toolArguments });
+			void logGrokBuildToolArgs({ toolCallId: id, name: park.name, raw: park.args, translated: toolArguments });
 			const call: ToolCall = {
 				type: "toolCall",
 				id,
@@ -732,7 +732,7 @@ function flushParks(): void {
 	current.partial.stopReason = "toolUse";
 	settleCalls(current.partial.usage, usageModel);
 	closeSink(current);
-	void traceCursorTurn("close", { reason: "toolUse" });
+	void traceGrokBuildTurn("close", { reason: "toolUse" });
 	current.stream.push({ type: "done", reason: "toolUse", message: current.partial });
 }
 
@@ -793,7 +793,7 @@ function withoutEditPath(edit: JsonObject): JsonObject {
 	return hunk;
 }
 
-function openSink(turn: CursorTurn): Sink {
+function openSink(turn: GrokBuildTurn): Sink {
 	stepOpen = false;
 	turn.stream.push({ type: "start", partial: turn.partial });
 	const current: Sink = {
@@ -842,11 +842,11 @@ function watch(signal: AbortSignal | undefined): void {
 	unwatch = () => signal.removeEventListener("abort", onAbort);
 }
 
-function applyUpdate(update: InteractionUpdate, turn: CursorTurn): void {
+function applyUpdate(update: InteractionUpdate, turn: GrokBuildTurn): void {
 	// Any update proves the run is alive and restarts the silence clock.
 	const open = sink;
 	if (open && !open.closed) armSilence();
-	void traceCursorTurn(DELTA_TYPES.has(update.type) ? "delta" : "update", {
+	void traceGrokBuildTurn(DELTA_TYPES.has(update.type) ? "delta" : "update", {
 		type: update.type,
 		...(update.type === "tool-requests-listed" ? { callCount: update.callCount } : {}),
 	});
@@ -906,8 +906,8 @@ function applyUpdate(update: InteractionUpdate, turn: CursorTurn): void {
 			if (live !== undefined) holdThinking(update.text);
 			return;
 		}
-		// Thinking that starts after this sink streamed an answer is Cursor
-		// regenerating it: either Cursor ended the turn and then continued the
+		// Thinking that starts after this sink streamed an answer is Grok Build
+		// regenerating it: either Grok Build ended the turn and then continued the
 		// run on its own, or the rewrite arrives inside the same model step as
 		// the answer. One provider call is one Pi message, so a second draft
 		// beside the first reads as a duplicated reply. The rewrite is not a
@@ -915,7 +915,7 @@ function applyUpdate(update: InteractionUpdate, turn: CursorTurn): void {
 		// tools is a continuation, not a rewrite, and so is the thinking of a
 		// next step while the turn never ended. An announced tool set or a
 		// parked call is never a rewrite; the flush machinery owns that step.
-		// A turn that ended also counts when nothing streamed: Cursor
+		// A turn that ended also counts when nothing streamed: Grok Build
 		// restarting on its own with no reply to keep is a storm that never
 		// ends the run, so the message closes and the session can retry.
 		if (
@@ -942,7 +942,7 @@ function applyUpdate(update: InteractionUpdate, turn: CursorTurn): void {
 	if (update.type === "turn-ended") {
 		const current = sink;
 		if (!current || current.closed) {
-			// A delivered tool is still running when Cursor ends the turn and
+			// A delivered tool is still running when Grok Build ends the turn and
 			// continues the run on its own. The restart interleaves its deltas
 			// with the resumed call's, and no update names its generation, so
 			// the next turn replays on a fresh run instead of resuming.
@@ -959,18 +959,18 @@ function applyUpdate(update: InteractionUpdate, turn: CursorTurn): void {
 	}
 }
 
-function startDrive(run: CursorIsolateRun, token: number, turn: CursorTurn): void {
+function startDrive(run: GrokBuildIsolateRun, token: number, turn: GrokBuildTurn): void {
 	void (async () => {
 		try {
-			void traceCursorTurn("wait-start");
+			void traceGrokBuildTurn("wait-start");
 			const result = await run.wait();
-			void traceCursorTurn("wait-end", { status: result.status });
+			void traceGrokBuildTurn("wait-end", { status: result.status });
 			if (token !== driveToken) return;
 			const current = sink;
 			if (result.status !== "finished") {
 				if (current && !current.closed) {
 					if (result.status === "cancelled") finishAborted(current);
-					else finishError(current, turn.scrub(result.error?.message || "Cursor run failed."));
+					else finishError(current, turn.scrub(result.error?.message || "Grok Build run failed."));
 				}
 				await dispose();
 				return;
@@ -1004,7 +1004,7 @@ function startDrive(run: CursorIsolateRun, token: number, turn: CursorTurn): voi
 			current.blocks.close();
 			current.partial.stopReason = "stop";
 			closeSink(current);
-			void traceCursorTurn("close", { reason: "stop" });
+			void traceGrokBuildTurn("close", { reason: "stop" });
 			unwatch?.();
 			unwatch = undefined;
 			current.stream.push({ type: "done", reason: "stop", message: current.partial });
@@ -1024,7 +1024,7 @@ async function createLive(
 	key: string,
 	system: string,
 ): Promise<Live> {
-	const agent = await cursorIsolateHost().acquire({
+	const agent = await grokBuildIsolateHost().acquire({
 		apiKey,
 		model: selection,
 		mcp,
@@ -1050,7 +1050,7 @@ async function dispose(): Promise<void> {
 	// next turn would resolve it and resume the disposed agent, whose run no
 	// longer exists, so nothing would ever close that turn's sink. Rejecting
 	// here makes the next turn replay on a fresh agent instead.
-	rejectParks("Cursor agent was disposed.");
+	rejectParks("Grok Build agent was disposed.");
 	clearFlushTimer();
 	expectedToolCount = undefined;
 	rejectedIds.clear();
@@ -1079,7 +1079,7 @@ async function dispose(): Promise<void> {
 	return disposing;
 }
 
-async function failAborted(turn: CursorTurn): Promise<void> {
+async function failAborted(turn: GrokBuildTurn): Promise<void> {
 	rejectParks("Operation aborted");
 	await dispose();
 	const current = sink;
@@ -1090,12 +1090,12 @@ async function failAborted(turn: CursorTurn): Promise<void> {
 	if (!turn.partial.stopReason || turn.partial.stopReason === "stop") {
 		turn.partial.stopReason = "aborted";
 		turn.partial.errorMessage = ABORTED;
-		void traceCursorTurn("close", { reason: "aborted" });
+		void traceGrokBuildTurn("close", { reason: "aborted" });
 		turn.stream.push({ type: "error", reason: "aborted", error: turn.partial });
 	}
 }
 
-function fail(turn: CursorTurn, message: string): void {
+function fail(turn: GrokBuildTurn, message: string): void {
 	const current = sink;
 	if (current && !current.closed) {
 		finishError(current, message);
@@ -1103,7 +1103,7 @@ function fail(turn: CursorTurn, message: string): void {
 	}
 	turn.partial.stopReason = "error";
 	turn.partial.errorMessage = message;
-	void traceCursorTurn("close", { reason: "error" });
+	void traceGrokBuildTurn("close", { reason: "error" });
 	turn.stream.push({ type: "error", reason: "error", error: turn.partial });
 }
 
@@ -1113,7 +1113,7 @@ function finishAborted(current: Sink): void {
 	current.partial.stopReason = "aborted";
 	current.partial.errorMessage = ABORTED;
 	closeSink(current);
-	void traceCursorTurn("close", { reason: "aborted" });
+	void traceGrokBuildTurn("close", { reason: "aborted" });
 	current.stream.push({ type: "error", reason: "aborted", error: current.partial });
 }
 
@@ -1123,11 +1123,11 @@ function finishError(current: Sink, message: string): void {
 	current.partial.stopReason = "error";
 	current.partial.errorMessage = message;
 	closeSink(current);
-	void traceCursorTurn("close", { reason: "error" });
+	void traceGrokBuildTurn("close", { reason: "error" });
 	current.stream.push({ type: "error", reason: "error", error: current.partial });
 }
 
-// The streamed answer is final and Cursor started rewriting it. Close the
+// The streamed answer is final and Grok Build started rewriting it. Close the
 // message with that answer and cancel the run, so the rewrite is neither
 // streamed nor billed. The regenerating call never completes, so its usage
 // stays off the message and the message keeps the catalog cost of the calls
@@ -1138,15 +1138,15 @@ function cutRegeneratedAnswer(current: Sink): void {
 	current.blocks.close();
 	current.partial.stopReason = "stop";
 	closeSink(current);
-	void traceCursorTurn("regen-cut");
-	void traceCursorTurn("close", { reason: "stop" });
+	void traceGrokBuildTurn("regen-cut");
+	void traceGrokBuildTurn("close", { reason: "stop" });
 	current.stream.push({ type: "done", reason: "stop", message: current.partial });
 	unwatch?.();
 	unwatch = undefined;
 	void dispose();
 }
 
-// The turn ended with no text the session could read, and Cursor started
+// The turn ended with no text the session could read, and Grok Build started
 // another step on its own. There is no reply to keep, so the message fails:
 // the session retries instead of waiting on a run that never ends.
 function failRegeneratedWithoutReply(current: Sink): void {
@@ -1156,8 +1156,8 @@ function failRegeneratedWithoutReply(current: Sink): void {
 	current.partial.stopReason = "error";
 	current.partial.errorMessage = NO_REPLY_REWRITE;
 	closeSink(current);
-	void traceCursorTurn("regen-cut");
-	void traceCursorTurn("close", { reason: "error" });
+	void traceGrokBuildTurn("regen-cut");
+	void traceGrokBuildTurn("close", { reason: "error" });
 	current.stream.push({ type: "error", reason: "error", error: current.partial });
 	unwatch?.();
 	unwatch = undefined;
@@ -1165,14 +1165,14 @@ function failRegeneratedWithoutReply(current: Sink): void {
 }
 
 function remember(messages: readonly Message[]): string[] {
-	return messages.map(cursorMessageMark);
+	return messages.map(grokBuildMessageMark);
 }
 
 function continues(messages: readonly Message[], seen: readonly string[]): boolean {
 	if (messages.length < seen.length) return false;
 	for (let index = 0; index < seen.length; index += 1) {
 		const message = messages[index];
-		if (message === undefined || cursorMessageMark(message) !== seen[index]) return false;
+		if (message === undefined || grokBuildMessageMark(message) !== seen[index]) return false;
 	}
 	return true;
 }
@@ -1247,7 +1247,7 @@ export function applyModelCalls(usage: Usage, calls: readonly ModelCallTokens[])
 // turn's sum there compacts a reply whose latest call still fits. The dollar
 // total stays on this message. Earlier calls move to a usage entry Pi does
 // not send as context, so the footer still counts them.
-export function appendEarlierCursorCalls(
+export function appendEarlierGrokBuildCalls(
 	message: AssistantMessage,
 	appendUsage: (kind: string, provider: string, model: string, usage: Usage) => void,
 ): void {
@@ -1268,7 +1268,7 @@ export function appendEarlierCursorCalls(
 	usage.cacheRead = latest.cacheRead;
 	usage.cacheWrite = latest.cacheWrite;
 	if (earlier.input === 0 && earlier.output === 0 && earlier.cacheRead === 0 && earlier.cacheWrite === 0) return;
-	appendUsage("cursor-calls", message.provider, message.model, earlier);
+	appendUsage("grok-build-calls", message.provider, message.model, earlier);
 }
 
 function splitModelCall(call: ModelCallTokens): CallSplit {

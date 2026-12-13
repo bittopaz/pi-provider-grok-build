@@ -3,22 +3,22 @@ import { normalizeContext, type AssistantMessage, type Model } from "@earendil-w
 export const model = {
 	id: "test-model",
 	name: "Test",
-	api: "cursor-sdk",
-	provider: "cursor",
+	api: "grok-build-sdk",
+	provider: "grok-build",
 	baseUrl: "https://cursor.com",
 	reasoning: false,
 	input: ["text"],
 	cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
 	contextWindow: 128000,
 	maxTokens: 16384,
-} satisfies Model<"cursor-sdk">;
+} satisfies Model<"grok-build-sdk">;
 
 export function assistant(text: string): AssistantMessage {
 	return {
 		role: "assistant",
 		content: [{ type: "text", text }],
-		api: "cursor-sdk",
-		provider: "cursor",
+		api: "grok-build-sdk",
+		provider: "grok-build",
 		model: model.id,
 		usage: {
 			input: 0,

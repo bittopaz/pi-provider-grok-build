@@ -1,6 +1,6 @@
 # Set a thinking level
 
-Set a thinking level chooses `low` for `cursor/grok-4.6` and still returns an assistant reply.
+Set a thinking level chooses `low` for `grok-build/grok-4.6` and still returns an assistant reply.
 
 ## Sub-features
 
@@ -8,8 +8,8 @@ Set a thinking level chooses `low` for `cursor/grok-4.6` and still returns an as
 
 ## How to get to it (user POV)
 
-- Run `pi -e <repo> --model cursor/grok-4.6 --thinking low`.
-- Run `pi -e <repo> --model cursor/grok-4.6:low`. Pi parses the suffix form, but this harness exercises only `--thinking low`.
+- Run `pi -e <repo> --model grok-build/grok-4.6 --thinking low`.
+- Run `pi -e <repo> --model grok-build/grok-4.6:low`. Pi parses the suffix form, but this harness exercises only `--thinking low`.
 - In the interactive session, set the thinking level to `low` before sending a prompt.
 
 ## Driving it with verify.sh
@@ -19,7 +19,7 @@ Preconditions:
 - `verify.sh doctor` printed `mode=remembered` and `grok-4.6` thinking `yes`.
 - The fallback catalog does not satisfy this feature.
 
-- **Ask at low.** Run `.agents/skills/verify/verify.sh thinking`. The command exits 0. The last assistant `message_end` has provider `cursor`, model `grok-4.6`, and `stopReason` `stop`.
+- **Ask at low.** Run `.agents/skills/verify/verify.sh thinking`. The command exits 0. The last assistant `message_end` has provider `grok-build`, model `grok-4.6`, and `stopReason` `stop`.
 - **Read the reply.** The assistant text contains `pong` and is at most 200 characters. The last `agent_settled` event has `aborted` false.
 - **Unmet catalog.** When prepare printed `catalog=fallback`, the command exits 2 and prints that the saved catalog is required. That exit is a skipped proof, not a pass.
 

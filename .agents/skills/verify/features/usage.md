@@ -1,15 +1,15 @@
 # Count every model call
 
-Each model call is recorded on the assistant message that was open when it finished. The tool step carries the calls from before the tool. The reply after the tool result carries the later calls, and at `message_end` it keeps only its latest call: the earlier ones move to a `cursor-calls` usage entry that the footer still counts but Pi never sends as context. `totalTokens` on a message is that message's latest call, which is the figure the context percentage uses.
+Each model call is recorded on the assistant message that was open when it finished. The tool step carries the calls from before the tool. The reply after the tool result carries the later calls, and at `message_end` it keeps only its latest call: the earlier ones move to a `grok-build-calls` usage entry that the footer still counts but Pi never sends as context. `totalTokens` on a message is that message's latest call, which is the figure the context percentage uses.
 
 ## Sub-features
 
 - `usage-on-message` puts each call on the assistant message that was open for it, including the tool step.
-- `usage-once` counts those calls once when every assistant message and its `cursor-calls` entries are added.
+- `usage-once` counts those calls once when every assistant message and its `grok-build-calls` entries are added.
 
 ## How to get to it (user POV)
 
-- Run `pi -e <repo> --model cursor/grok-4.6 --tools read` and ask it to read a file in the current directory, then reply with the file's text.
+- Run `pi -e <repo> --model grok-build/grok-4.6 --tools read` and ask it to read a file in the current directory, then reply with the file's text.
 - In an interactive session with `read` enabled, ask the same question and read the footer after the reply. The token counters include the tool step and the reply. The context percentage still follows the latest call on the latest message.
 
 ## Driving it with verify.sh
@@ -30,5 +30,5 @@ Preconditions:
 - A reply that never calls `read` has no tool step. This feature fails. Do not drop the tool-step check because the marker text looks right.
 - `totalTokens` is the latest call on that message. Do not require the final message's component sum to exceed its `totalTokens`. One call on that message makes them equal when cache fits inside the input.
 - The tool step's calls stay on the tool step. Folding them into the final reply, or leaving the tool step at zero, makes the all-message sum equal the final message, and this feature fails.
-- When Cursor returns `chargedCents`, the footer is that bill rather than the catalog product of the tokens. The final message's `cost.total` is the bill delta minus the catalog dollars already shown on earlier messages, so it can be negative, such as when the bill is zero. The drive checks that the summed cost is present and is at most $5; sum across messages instead of reading one.
+- When Grok Build returns `chargedCents`, the footer is that bill rather than the catalog product of the tokens. The final message's `cost.total` is the bill delta minus the catalog dollars already shown on earlier messages, so it can be negative, such as when the bill is zero. The drive checks that the summed cost is present and is at most $5; sum across messages instead of reading one.
 - This drive bills one tool turn. Do not run it after a drive whose reported cost already exceeded $5.

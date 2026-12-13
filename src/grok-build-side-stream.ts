@@ -3,34 +3,34 @@ import {
 	type ModelSelection,
 	type SDKUserMessage,
 } from "@cursor/sdk";
-import { cursorIsolateHost, type CursorIsolate } from "./cursor-isolate.js";
-import { cursorModelSelection } from "./cursor-models.js";
-import { buildCursorPrompt, cursorPromptImages, cursorReplayBudgetChars } from "./cursor-prompt.js";
+import { grokBuildIsolateHost, type GrokBuildIsolate } from "./grok-build-isolate.js";
+import { grokBuildModelSelection } from "./grok-build-models.js";
+import { buildGrokBuildPrompt, grokBuildPromptImages, grokBuildReplayBudgetChars } from "./grok-build-prompt.js";
 import {
 	ABORTED,
 	applyCatalogCost,
 	applyModelCalls,
 	OpenBlocks,
 	promptText,
-	type CursorTurn,
+	type GrokBuildTurn,
 	type ModelCallTokens,
-} from "./cursor-session.js";
+} from "./grok-build-session.js";
 
-// A one-off stream (cursorStreamIsSide) cannot share the session's Cursor agent: it
+// A one-off stream (grokBuildStreamIsSide) cannot share the session's Grok Build agent: it
 // would dispose the warm agent, advertise the session's tools to a caller with no
 // tool executor, and leave a parked tool call nothing can answer. It runs on its own
 // throwaway agent with no tools, deletes its store when the call settles, and prices
 // its usage onto its own result message. The session's agent, parked calls, model-call
 // accumulation, and footer cost state are never touched.
-export async function runCursorSideStream(turn: CursorTurn): Promise<void> {
+export async function runGrokBuildSideStream(turn: GrokBuildTurn): Promise<void> {
 	const signal = turn.options?.signal;
 	try {
 		if (signal?.aborted) {
 			fail(turn, ABORTED, "aborted");
 			return;
 		}
-		const selection = cursorModelSelection(turn.model, turn.options?.reasoning);
-		const agent = await cursorIsolateHost().acquire({
+		const selection = grokBuildModelSelection(turn.model, turn.options?.reasoning);
+		const agent = await grokBuildIsolateHost().acquire({
 			apiKey: turn.apiKey,
 			model: selection,
 			mcp: false,
@@ -47,18 +47,18 @@ export async function runCursorSideStream(turn: CursorTurn): Promise<void> {
 }
 
 async function driveSideStream(
-	agent: CursorIsolate,
-	turn: CursorTurn,
+	agent: GrokBuildIsolate,
+	turn: GrokBuildTurn,
 	selection: ModelSelection,
 	signal: AbortSignal | undefined,
 ): Promise<void> {
-	const prompt = buildCursorPrompt(turn.messages, cursorReplayBudgetChars(turn.model.contextWindow, turn.model.maxTokens));
+	const prompt = buildGrokBuildPrompt(turn.messages, grokBuildReplayBudgetChars(turn.model.contextWindow, turn.model.maxTokens));
 	const text = promptText(await turn.options?.onPayload?.({ text: prompt }, turn.model), prompt);
 	if (text.trim() === "") {
-		fail(turn, "Cursor has no prompt text.");
+		fail(turn, "Grok Build has no prompt text.");
 		return;
 	}
-	const images = cursorPromptImages(turn.messages);
+	const images = grokBuildPromptImages(turn.messages);
 	const message: string | SDKUserMessage = images.length > 0 ? { text, images } : text;
 	const calls: ModelCallTokens[] = [];
 	turn.stream.push({ type: "start", partial: turn.partial });
@@ -103,7 +103,7 @@ async function driveSideStream(
 			return;
 		}
 		if (result.status !== "finished") {
-			fail(turn, turn.scrub(result.error?.message || "Cursor run failed."));
+			fail(turn, turn.scrub(result.error?.message || "Grok Build run failed."));
 			return;
 		}
 		if (!sawText && result.result) {
@@ -120,14 +120,14 @@ async function driveSideStream(
 	}
 }
 
-function finishAborted(turn: CursorTurn, blocks: OpenBlocks): void {
+function finishAborted(turn: GrokBuildTurn, blocks: OpenBlocks): void {
 	blocks.close();
 	turn.partial.stopReason = "aborted";
 	turn.partial.errorMessage = ABORTED;
 	turn.stream.push({ type: "error", reason: "aborted", error: turn.partial });
 }
 
-function fail(turn: CursorTurn, message: string, reason: "error" | "aborted" = "error"): void {
+function fail(turn: GrokBuildTurn, message: string, reason: "error" | "aborted" = "error"): void {
 	turn.partial.stopReason = reason;
 	turn.partial.errorMessage = message;
 	turn.stream.push({ type: "error", reason, error: turn.partial });

@@ -18,14 +18,14 @@ vi.mock("node:fs/promises", async (importOriginal) => {
 	};
 });
 
-import { cursorTurnTraceEnabled, cursorTurnTraceFile, traceCursorTurn } from "../src/cursor-turn-trace.js";
+import { grokBuildTurnTraceEnabled, grokBuildTurnTraceFile, traceGrokBuildTurn } from "../src/grok-build-turn-trace.js";
 
 type Env = Record<string, string | undefined>;
 
 let dir: string | undefined;
 
 async function logFile(): Promise<string> {
-	dir ??= await mkdtemp(join(tmpdir(), "cursor-turn-trace-"));
+	dir ??= await mkdtemp(join(tmpdir(), "grok-build-turn-trace-"));
 	return join(dir, "trace.jsonl");
 }
 
@@ -40,52 +40,64 @@ afterEach(async () => {
 	dir = undefined;
 });
 
-describe("cursorTurnTraceEnabled", () => {
+describe("grokBuildTurnTraceEnabled", () => {
 	it("is off without the flag and rejects explicit falsy values", () => {
 		const off: Env[] = [
 			{},
-			{ PI_CURSOR_TURN_TRACE: "" },
-			{ PI_CURSOR_TURN_TRACE: "0" },
-			{ PI_CURSOR_TURN_TRACE: "false" },
-			{ PI_CURSOR_TURN_TRACE: " off " },
+			{ PI_GROK_BUILD_TURN_TRACE: "" },
+			{ PI_GROK_BUILD_TURN_TRACE: "0" },
+			{ PI_GROK_BUILD_TURN_TRACE: "false" },
+			{ PI_GROK_BUILD_TURN_TRACE: " off " },
 		];
-		for (const env of off) expect(cursorTurnTraceEnabled(env)).toBe(false);
+		for (const env of off) expect(grokBuildTurnTraceEnabled(env)).toBe(false);
 	});
 
 	it("treats any other value as on", () => {
-		expect(cursorTurnTraceEnabled({ PI_CURSOR_TURN_TRACE: "1" })).toBe(true);
+		expect(grokBuildTurnTraceEnabled({ PI_GROK_BUILD_TURN_TRACE: "1" })).toBe(true);
+	});
+
+	it("ignores the pre-rename PI_CURSOR names", () => {
+		expect(grokBuildTurnTraceEnabled({ PI_CURSOR_TURN_TRACE: "1" })).toBe(false);
+		expect(grokBuildTurnTraceFile({ PI_CURSOR_TURN_TRACE_FILE: " /legacy/trace.jsonl " })).toContain("pi-grok-build-turn-trace.jsonl");
+	});
+
+	it("accepts the new PI_GROK_BUILD names and still honors the legacy PI_CURSOR ones", () => {
+		expect(grokBuildTurnTraceEnabled({ PI_GROK_BUILD_TURN_TRACE: "1" })).toBe(true);
+		expect(grokBuildTurnTraceEnabled({ PI_GROK_BUILD_TURN_TRACE: "off" })).toBe(false);
+		expect(grokBuildTurnTraceFile({ PI_GROK_BUILD_TURN_TRACE_FILE: " /new/trace.jsonl " })).toBe("/new/trace.jsonl");
+		expect(grokBuildTurnTraceFile({ PI_GROK_BUILD_TURN_TRACE_FILE: " /legacy/trace.jsonl " })).toBe("/legacy/trace.jsonl");
 	});
 });
 
-describe("cursorTurnTraceFile", () => {
+describe("grokBuildTurnTraceFile", () => {
 	it("defaults to the temp directory", () => {
 		const temp = process.platform === "win32" ? tmpdir() : "/tmp";
-		expect(cursorTurnTraceFile({})).toBe(join(temp, "pi-cursor-turn-trace.jsonl"));
+		expect(grokBuildTurnTraceFile({})).toBe(join(temp, "pi-grok-build-turn-trace.jsonl"));
 	});
 
 	it("uses a set file path", () => {
-		expect(cursorTurnTraceFile({ PI_CURSOR_TURN_TRACE_FILE: " /custom/trace.jsonl " })).toBe("/custom/trace.jsonl");
+		expect(grokBuildTurnTraceFile({ PI_GROK_BUILD_TURN_TRACE_FILE: " /custom/trace.jsonl " })).toBe("/custom/trace.jsonl");
 	});
 });
 
-describe("traceCursorTurn", () => {
+describe("traceGrokBuildTurn", () => {
 	it("writes nothing while the trace is off", async () => {
 		const file = await logFile();
-		const env: Env = { PI_CURSOR_TURN_TRACE: "0", PI_CURSOR_TURN_TRACE_FILE: file };
-		await traceCursorTurn("open", {}, 0, env);
+		const env: Env = { PI_GROK_BUILD_TURN_TRACE: "0", PI_GROK_BUILD_TURN_TRACE_FILE: file };
+		await traceGrokBuildTurn("open", {}, 0, env);
 		await expect(readFile(file)).rejects.toThrow();
 	});
 
 	it("records the silent gap before the first delta and the short burst that follows", async () => {
 		const file = await logFile();
-		const env: Env = { PI_CURSOR_TURN_TRACE: "1", PI_CURSOR_TURN_TRACE_FILE: file };
+		const env: Env = { PI_GROK_BUILD_TURN_TRACE: "1", PI_GROK_BUILD_TURN_TRACE_FILE: file };
 		const opened = 1_700_000_000_000;
-		await traceCursorTurn("open", { model: "grok-4.7" }, opened, env);
-		await traceCursorTurn("send-start", {}, opened + 20, env);
-		await traceCursorTurn("send-end", {}, opened + 40, env);
-		await traceCursorTurn("delta", { type: "thinking-delta" }, opened + 316_000, env);
-		await traceCursorTurn("delta", { type: "thinking-delta" }, opened + 316_400, env);
-		await traceCursorTurn("close", { reason: "toolUse" }, opened + 316_800, env);
+		await traceGrokBuildTurn("open", { model: "grok-4.7" }, opened, env);
+		await traceGrokBuildTurn("send-start", {}, opened + 20, env);
+		await traceGrokBuildTurn("send-end", {}, opened + 40, env);
+		await traceGrokBuildTurn("delta", { type: "thinking-delta" }, opened + 316_000, env);
+		await traceGrokBuildTurn("delta", { type: "thinking-delta" }, opened + 316_400, env);
+		await traceGrokBuildTurn("close", { reason: "toolUse" }, opened + 316_800, env);
 		const written = await lines(file);
 		expect(written.map((line) => line.event)).toEqual(["open", "send-start", "send-end", "delta", "delta", "close"]);
 		expect(written[3]).toMatchObject({ event: "delta", type: "thinking-delta", phase: "start", elapsedMs: 316_000, sinceMs: 315_960 });
