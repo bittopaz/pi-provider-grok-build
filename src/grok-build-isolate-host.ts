@@ -140,15 +140,18 @@ function bindChild(child: ChildProcess, storeDir: string, clocks: IsolateClocks,
 		killed = true;
 		const pid = child.pid;
 		if (pid === undefined || pid <= 0) return;
+		// Windows has no process groups. There the group kill failed with
+		// ESRCH, which read as "already gone" and skipped the direct kill,
+		// so every killed child kept running.
+		if (process.platform === "win32") {
+			killDirect(pid);
+			return;
+		}
 		try {
 			process.kill(-pid, "SIGKILL");
 		} catch (error) {
 			if (isErrno(error, "ESRCH")) return;
-			try {
-				process.kill(pid, "SIGKILL");
-			} catch {
-				// The process is already gone.
-			}
+			killDirect(pid);
 		}
 	}
 
@@ -466,6 +469,14 @@ function toolSpecs(tools: Record<string, IsolateTool> | undefined): IsolateToolS
 		});
 	}
 	return specs;
+}
+
+function killDirect(pid: number): void {
+	try {
+		process.kill(pid, "SIGKILL");
+	} catch {
+		// The process is already gone.
+	}
 }
 
 function describeExit(code: number | null, signal: NodeJS.Signals | null): string {

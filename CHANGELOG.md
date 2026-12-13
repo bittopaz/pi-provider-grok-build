@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- Fixed a wedged Grok Build agent staying alive on Windows. The kill used a POSIX process group, which Windows does not have, so it reported the process gone and left it running. The child is now killed directly on Windows, so a wedged turn clears and the session can retry.
+
 ## [0.1.1] - 2026-12-13
 
 ### Fixed
