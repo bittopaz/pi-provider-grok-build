@@ -18,9 +18,9 @@ Preconditions:
 - `verify.sh doctor` printed `auth api_key` and `grok-4.6`.
 - The harness enables `PI_GROK_BUILD_TOOL_ARGS_DEBUG` for the child, writing `evidence/partialargs/tool-args.jsonl`.
 
-- **Ask for the short call.** Run `.agents/skills/verify/verify.sh partialargs`. The command exits 0. The prompt tells the model to retry with both parameters if the short call is rejected, so the reply reports the rejection and the scratch directory holds `sample-partial.txt`.
+- **Ask for the short call.** Run `.agents/skills/verify/verify.sh partialargs`. The command exits 0. The prompt tells the model to retry with both parameters if the short call is rejected, and the scratch directory holds `sample-partial.txt`. The drive does not check the reply text for the rejection.
 - **See a clean transcript.** The last assistant `message_end` has `provider` `grok-build`, model `grok-4.6`, and `stopReason` `stop`, no `tool_execution_end` in the stream has `isError` true, `agent_settled` has `aborted` false, and the scratch directory holds `sample-partial.txt` starting with `hello-partial`.
-- **See the rejection.** `meta.txt` records how many `rejected: true` lines the args debug log holds. Zero means the model passed both parameters and the rejection path was not exercised that run; the deterministic coverage is the unit tests.
+- **See the rejection.** `meta.txt` records how many `rejected: true` lines the args debug log holds. Zero means the rejection path was not exercised that run — a call whose translation fills the missing field parks without a rejected line, and a missing debug log also reads as zero; the deterministic coverage is the unit tests.
 
 ## Gotchas
 

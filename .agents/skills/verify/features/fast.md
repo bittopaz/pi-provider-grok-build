@@ -1,6 +1,6 @@
 # Keep fast off
 
-Keep fast off sends `fast=false` for a Grok Build model whose saved catalog lists that value. The thinking level does not change it.
+Keep fast off sends `fast=false` for a Grok Build model whose catalog lists that value. The thinking level does not change it.
 
 ## Sub-features
 

@@ -66,7 +66,7 @@ The short system prompt, disabled tools (unless the feature enables one), and sk
 
 Recipes and pass conditions are in [features/](features/README.md). Drive one feature per invocation. A feature whose precondition is unmet exits 2 and names the gap; do not count another feature as a substitute.
 
-A drive that spends money is a real Grok Build completion. Read `usage.cost.total` on the last assistant `message_end` when it is present. Stop if that value is greater than 5. Do not send a follow-up prompt after a run that already reached the cap.
+A drive that spends money is a real Grok Build completion. Read `usage.cost.total` on the last assistant `message_end` when it is present, or, where a feature's checker sums it, the sum across assistant messages; the final message alone can be a residual that hides the total. Stop if that value is greater than 5. Do not send a follow-up prompt after a run that already reached the cap.
 
 ## Evidence
 
