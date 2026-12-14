@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Added
+
+- Added the raw frame to a protocol death. The isolate host writes an unrecognized child frame to a `pi-grok-build-protocol-frame/<uuid>.json` file under the temp directory, with the API key and Bearer tokens scrubbed, and names that file in the error, so a protocol break leaves evidence of its cause.
+
 ### Changed
 
 - Changed the session footer to reconcile each turn against the server's raw token cost, the Included plus On-demand spend the usage page reports, instead of the amount charged beyond the plan. Plan-included usage keeps its dollars on the footer now, so the footer tracks the usage page's spend instead of collapsing to $0 while the plan covers the calls.
@@ -16,7 +20,7 @@
 - Fixed the session footer keeping catalog dollars a later raw cost of zero should have cancelled. An agent replacement discarded the catalog already streamed to closed messages, so a session whose calls cost nothing at raw cost still showed a small cost. A replacement now carries those dollars and a later raw cost of zero cancels them.
 - Fixed a thinking or text sentence that was torn by a tool call staying torn when it ended on a quote character. A trailing quote, apostrophe, or backtick reads as mid-word — as when the model streams `it` and continues `s a closure` after the tool result — so that fragment is held off the tool message now and the continuation reads as one sentence.
 - Fixed a wedged Grok Build agent staying alive on Windows. The kill used a POSIX process group, which Windows does not have, so it reported the process gone and left it running. The child is now killed directly on Windows, so a wedged turn clears and the session can retry.
-- Fixed a turn failing with `Grok Build agent isolate sent an unrecognized frame` when a tool result carried an image. The SDK reports that image as protobuf bytes, including inside a nested task update, while its schema requires a base64 string, so the isolate host read the frame as a protocol break and killed the agent. Those bytes are repaired at the frame boundary, and a value that is not a byte stays unrecognized, so the turn continues on the model's answer.
+- Fixed a turn failing with `Grok Build agent isolate sent an unrecognized frame` when a tool result carried an image. The SDK reports that image as protobuf bytes, including inside a nested task update, and its local agent store JSON round-trips those bytes into a `{ type: "Buffer", data: [...] }` object, while its schema requires a base64 string, so the isolate host read the frame as a protocol break and killed the agent. Every byte shape is repaired at the frame boundary, and a value that is not bytes stays unrecognized, so the turn continues on the model's answer.
 
 ## [0.1.1] - 2026-12-13
 

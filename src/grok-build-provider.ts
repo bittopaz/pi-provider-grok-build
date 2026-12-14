@@ -9,6 +9,7 @@ import {
 	type Usage,
 } from "@earendil-works/pi-ai";
 import { resolveGrokBuildApiKey } from "./grok-build-api-key.js";
+import { scrubGrokBuildText } from "./grok-build-output.js";
 import { runGrokBuildSideStream } from "./grok-build-side-stream.js";
 import { grokBuildStreamIsSide, resetGrokBuildSession, runGrokBuildTurn, setGrokBuildSessionId, setGrokBuildToolSource } from "./grok-build-session.js";
 
@@ -40,11 +41,7 @@ function emptyMessage(model: Model<Api>): AssistantMessage {
 	};
 }
 
-export function scrubGrokBuildText(text: string, apiKey: string | undefined): string {
-	const key = apiKey?.trim();
-	const withoutKey = key ? text.split(key).join("[redacted]") : text;
-	return withoutKey.replace(/Bearer\s+\S+/gi, "Bearer [redacted]");
-}
+export { scrubGrokBuildText };
 
 export function streamGrokBuild(
 	model: Model<Api>,

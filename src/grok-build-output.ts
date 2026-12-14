@@ -60,3 +60,10 @@ export async function withMutedSdkOutput<T>(run: () => Promise<T>): Promise<T> {
 		}
 	}
 }
+
+// The API key and a Bearer token never reach an error or a crash artifact.
+export function scrubGrokBuildText(text: string, apiKey: string | undefined): string {
+	const key = apiKey?.trim();
+	const withoutKey = key ? text.split(key).join("[redacted]") : text;
+	return withoutKey.replace(/Bearer\s+\S+/gi, "Bearer [redacted]");
+}

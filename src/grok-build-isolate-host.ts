@@ -1,9 +1,11 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import { randomUUID } from "node:crypto";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { inspect } from "node:util";
 import { getAgentDir } from "@earendil-works/pi-coding-agent";
 import type { RunResult } from "@cursor/sdk";
 import { readCachedGrokBuildModels } from "./grok-build-model-cache.js";
@@ -25,6 +27,7 @@ import {
 	type SteerOutcome,
 } from "./grok-build-isolate.js";
 import { createIsolateSupervisor, type IsolateSupervisor } from "./grok-build-isolate-supervisor.js";
+import { scrubGrokBuildText } from "./grok-build-output.js";
 
 export type IsolateLaunch = {
 	scriptPath?: string;
@@ -295,7 +298,7 @@ function bindChild(child: ChildProcess, storeDir: string, clocks: IsolateClocks,
 		if (death) return;
 		const message = parseChildMessage(raw);
 		if (!message) {
-			die("protocol", "Grok Build agent isolate sent an unrecognized frame.");
+			die("protocol", `Grok Build agent isolate sent an unrecognized frame.${dumpUnrecognizedFrame(raw, init.apiKey)}`);
 			return;
 		}
 		if (message.kind === "ready") {
@@ -498,6 +501,28 @@ function describeExit(code: number | null, signal: NodeJS.Signals | null): strin
 
 function errorText(error: unknown): string {
 	return error instanceof Error ? error.message : String(error);
+}
+
+// Nothing else records a frame the child sent that parseChildMessage rejects,
+// so a protocol death leaves no evidence of its cause. Write the raw frame to
+// the host temp directory before dying and name the file in the error.
+function dumpUnrecognizedFrame(raw: unknown, apiKey: string): string {
+	try {
+		const dir = join(tmpdir(), "pi-grok-build-protocol-frame");
+		mkdirSync(dir, { recursive: true });
+		const file = join(dir, `${randomUUID()}.json`);
+		let text: string;
+		try {
+			text = JSON.stringify(raw, (_key, value) =>
+				value instanceof Uint8Array ? { __bytes: Array.from(value), __encoding: value.constructor.name } : value, 2);
+		} catch {
+			text = inspect(raw, { depth: 8 });
+		}
+		writeFileSync(file, scrubGrokBuildText(text, apiKey));
+		return ` The unrecognized frame is at ${file}.`;
+	} catch {
+		return "";
+	}
 }
 
 function isErrno(error: unknown, code: string): boolean {

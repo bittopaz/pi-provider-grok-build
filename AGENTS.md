@@ -12,7 +12,7 @@ Keep the session `JsonlLocalAgentStore` in a temporary directory. Delete that di
 
 The host sets `CURSOR_SDK_LOCAL_MODEL_CATALOG_JSON` from the saved model list for the API key before spawning the child, so `Agent.create` validates the model offline instead of fetching GET /v1/models and waiting out the SDK's ten-second ceiling. When no list is saved for the key the child fetches, and the boot budget clears that ten-second ceiling with room to spawn.
 
-The SDK reports an MCP tool result's image data as protobuf bytes while its update schema requires a base64 string, including when that result is nested under a task update. `parseUpdate` repairs that byte shape before the schema check, so a tool result that carries an image does not read as a protocol break. A value that is not bytes stays unrecognized. Any other unparseable frame still kills the isolate.
+The SDK reports an MCP tool result's image data as protobuf bytes while its update schema requires a base64 string, including when that result is nested under a task update. The SDK's local agent store JSON round-trips a Buffer, so the echoed frame can carry those bytes as a `{ type: "Buffer", data: [...] }` object. `parseUpdate` repairs every byte shape — a Uint8Array, a plain byte array, a digit-key object, the Buffer JSON form — before the schema check, so a tool result that carries an image does not read as a protocol break. A value that is not bytes stays unrecognized. Any other unparseable frame still kills the isolate, and the host first writes the raw unrecognized frame to a `pi-grok-build-protocol-frame/<uuid>.json` file under the temp directory, with the API key and Bearer tokens scrubbed, and names that file in the death detail.
 
 ## Models
 

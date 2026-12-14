@@ -468,8 +468,10 @@ function parseRunResult(value: unknown): RunResult | undefined {
 
 // The SDK schema wants image data as base64. A tool result carries protobuf
 // bytes instead, including when that result is nested under a task update.
-// Repair that shape so the frame is not a protocol break. A value that is not
-// a byte stays unrecognized.
+// The SDK's local agent store JSON round-trips a Buffer as
+// { type: "Buffer", data: [...] }, so an update echoed through the store
+// carries that form. Repair every byte shape so the frame is not a protocol
+// break. A value that is not bytes stays unrecognized.
 function normalizeMcpImageBytes(value: unknown): void {
 	if (!isRecord(value)) return;
 	if (value.type === "tool-call-delta") {
@@ -508,6 +510,9 @@ function imageBytesToBase64(data: unknown): string | undefined {
 	if (Array.isArray(data)) {
 		if (!data.every(isByte)) return undefined;
 		return Buffer.from(data).toString("base64");
+	}
+	if (isRecord(data) && data.type === "Buffer" && Array.isArray(data.data)) {
+		return imageBytesToBase64(data.data);
 	}
 	if (!isRecord(data)) return undefined;
 	const keys = Object.keys(data);
