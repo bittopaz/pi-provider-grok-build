@@ -48,7 +48,11 @@ A `thinking-completed` update ends the open thinking block. The next `thinking-d
 
 A `thinking-delta` that starts after this stream already streamed text is Grok Build regenerating the same answer, when either Grok Build ended the turn after that text and then continued the run on its own, or the rewrite arrives inside the same model step as the answer. Close the message with the streamed answer as `stop` and cancel the run, because one provider call is one Pi message and two drafts on it read as a duplicated reply. The cut does not fire while a tool set is announced or a call is parked, and not on the thinking of a later step while the turn never ended: a step that streamed a preamble and then tools is a continuation. Text the sink flushed from held at open never answers the cut; only text this sink streamed live does. Deltas after the cut are dropped, not held. The regenerating call never completes, so its usage stays off the message and the message keeps the catalog cost of the calls that completed.
 
+A run the session cancels on purpose — the follow-up steer cancels the active run and keeps the agent — is marked before the cancel, and its late deltas are dropped, not held, whatever agent carried them. One late text delta on the next turn's open sink reads as a streamed answer, and the next run's first thinking then cuts the fresh message as a rewrite before it says anything.
+
 A `turn-ended` that arrives while the message is closed and a delivered tool is still running is the same rewrite arriving between messages: Grok Build ended the turn and continued the run on its own, and the restart streams a second generation beside the resumed call, with no update naming its generation. The next provider call does not resume that run. It rejects the parked calls, disposes the agent, and sends the transcript again on a fresh run, so the two generations cannot merge into one message.
+
+Every provider turn arms `TURN_DEADLINE_MS` (ten minutes) at its start, and the first close of its sink disarms it. The silence clock restarts on every update, so a run that only trickles, or a turn wedged before its sink opens, never trips it; the deadline does not restart, and a turn whose run never completes fails with a retryable error and the agent is disposed, so the session retries on a fresh agent.
 
 ## One-off streams
 

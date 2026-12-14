@@ -92,6 +92,13 @@ let driveToken = 0;
 let flushTimer: ReturnType<typeof setTimeout> | undefined;
 let stallTimer: ReturnType<typeof setTimeout> | undefined;
 let silenceTimer: ReturnType<typeof setTimeout> | undefined;
+// A run this session cancelled on purpose, keyed weakly by run object. The
+// follow-up steer cancels the active run and keeps the agent, so the agent
+// identity check still passes while that run's late deltas arrive on the
+// send they were registered on. One late text delta on the next turn's open
+// sink reads as a streamed answer, and the next run's first thinking then
+// cuts the fresh message as a rewrite before it says anything.
+const cancelledRuns = new WeakSet<GrokBuildIsolateRun>();
 let expectedToolCount: number | undefined;
 // Grok Build ended its turn while a delivered tool was still running and
 // continued the run on its own. The restart streams its deltas beside the
@@ -221,6 +228,7 @@ const DELTA_TYPES = new Set(["text-delta", "thinking-delta", "token-delta"]);
 export async function runGrokBuildTurn(turn: GrokBuildTurn): Promise<void> {
 	const signal = turn.options?.signal;
 	void traceGrokBuildTurn("open", { model: turn.model.id });
+	armGrokBuildTurnDeadline();
 	try {
 		if (signal?.aborted) {
 			await failAborted(turn);
@@ -270,6 +278,7 @@ export async function runGrokBuildTurn(turn: GrokBuildTurn): Promise<void> {
 			// so the follow-up is only the new user text.
 			held.text = "";
 			clearHeldThinking();
+			if (run) cancelledRuns.add(run);
 			await run?.cancel().catch(() => undefined);
 			const parked = live;
 			if (parked && parked.run === run) parked.run = undefined;
@@ -317,18 +326,22 @@ export async function runGrokBuildTurn(turn: GrokBuildTurn): Promise<void> {
 		const current = openSink(turn);
 		watch(signal);
 		void traceGrokBuildTurn("send-start");
+		let sentRun: GrokBuildIsolateRun | undefined;
 		const sent = await agent.agent.send(message, {
 			model: selection,
 			onDelta: (update) => {
 				// Updates whose agent is no longer live come from a cancelled or
 				// replaced generation. The storm-replay path cancels the storming
 				// run before the next turn sends, and those late deltas must not
-				// stream into the fresh turn's sink.
+				// stream into the fresh turn's sink. A run this session cancelled
+				// on purpose is just as dead, whatever agent carried it.
 				if (live !== agent) return;
+				if (sentRun !== undefined && cancelledRuns.has(sentRun)) return;
 				applyUpdate(update, turn);
 			},
 			...(specs.length > 0 ? { customTools: customTools(specs, signal) } : {}),
 		});
+		sentRun = sent;
 		void traceGrokBuildTurn("send-end");
 		agent.run = sent;
 		agent.seen = remember(turn.messages);
@@ -577,6 +590,37 @@ let runSilenceMs = RUN_SILENCE_MS;
 
 export function setGrokBuildRunSilenceMs(ms: number): void {
 	runSilenceMs = ms;
+}
+
+// The silence clock restarts on every update, so a run that only trickles,
+// or a turn wedged before its sink opens, never trips it: one session hung
+// 82 minutes on such a run while pi waited the whole time. This deadline
+// arms once per provider turn and the first close of its sink disarms it,
+// so a turn that never completes fails with a retryable error inside the
+// bound instead of waiting forever.
+export const TURN_DEADLINE_MS = 600_000;
+let turnDeadlineMs = TURN_DEADLINE_MS;
+let turnDeadlineTimer: ReturnType<typeof setTimeout> | undefined;
+
+export function setGrokBuildTurnDeadlineMs(ms: number): void {
+	turnDeadlineMs = ms;
+}
+
+export function armGrokBuildTurnDeadline(): void {
+	if (turnDeadlineTimer !== undefined) clearTimeout(turnDeadlineTimer);
+	turnDeadlineTimer = setTimeout(() => {
+		turnDeadlineTimer = undefined;
+		const current = sink;
+		if (!current || current.closed) return;
+		finishError(current, `Grok Build turn timed out: no completion for ${Math.round(turnDeadlineMs / 1000)}s. The turn was failed and the agent disposed.`);
+		void dispose();
+	}, turnDeadlineMs);
+}
+
+function endGrokBuildTurnDeadline(): void {
+	if (turnDeadlineTimer === undefined) return;
+	clearTimeout(turnDeadlineTimer);
+	turnDeadlineTimer = undefined;
 }
 
 // Every update proves the run is alive and restarts the silence clock. The
@@ -864,6 +908,7 @@ function openSink(turn: GrokBuildTurn): Sink {
 }
 
 function closeSink(current: Sink): void {
+	endGrokBuildTurnDeadline();
 	if (silenceTimer !== undefined) {
 		clearTimeout(silenceTimer);
 		silenceTimer = undefined;
