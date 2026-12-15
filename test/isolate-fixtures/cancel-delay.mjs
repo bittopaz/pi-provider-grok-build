@@ -1,6 +1,6 @@
 // Models the SDK constraint the real child now waits out: send throws while a
 // run is active, and cancel takes 300ms. The ack is sent only after cancel
-// settles, matching grok-build-isolate-child.ts.
+// settles, matching isolate/child.ts.
 let active = 0;
 let runs = 0;
 

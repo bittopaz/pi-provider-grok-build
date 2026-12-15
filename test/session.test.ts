@@ -3,7 +3,7 @@ import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { assistant, model, transcript } from "./grok-build-stream-harness.js";
+import { assistant, model, transcript } from "./stream-harness.js";
 
 const sdk = vi.hoisted(() => ({
 	create: vi.fn(),
@@ -23,11 +23,11 @@ vi.mock("@cursor/sdk", () => ({
 	},
 }));
 
-import { grokBuildReplayBudgetChars } from "../src/grok-build-prompt.js";
-import { RUN_SILENCE_MS, setGrokBuildRunSilenceMs } from "../src/grok-build-session.js";
-import { resetGrokBuildSession, setGrokBuildToolSource, streamGrokBuild } from "../src/grok-build-provider.js";
-import { setGrokBuildIsolateHost } from "../src/grok-build-isolate.js";
-import { createInProcessIsolateHost } from "../src/grok-build-isolate-inprocess.js";
+import { grokBuildReplayBudgetChars } from "../src/prompt.js";
+import { RUN_SILENCE_MS, setGrokBuildRunSilenceMs } from "../src/session.js";
+import { resetGrokBuildSession, setGrokBuildToolSource, streamGrokBuild } from "../src/provider.js";
+import { setGrokBuildIsolateHost } from "../src/isolate/index.js";
+import { createInProcessIsolateHost } from "../src/isolate/inprocess.js";
 
 setGrokBuildIsolateHost(createInProcessIsolateHost());
 

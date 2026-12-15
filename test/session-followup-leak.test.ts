@@ -1,10 +1,10 @@
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { AssistantMessage } from "@earendil-works/pi-ai";
-import { model, transcript } from "./grok-build-stream-harness.js";
-import { createChildIsolateHost, type IsolateLaunch } from "../src/grok-build-isolate-host.js";
-import { resetGrokBuildSession, setGrokBuildToolSource, streamGrokBuild } from "../src/grok-build-provider.js";
-import { setGrokBuildIsolateHost } from "../src/grok-build-isolate.js";
+import { model, transcript } from "./stream-harness.js";
+import { createChildIsolateHost, type IsolateLaunch } from "../src/isolate/child-host.js";
+import { resetGrokBuildSession, setGrokBuildToolSource, streamGrokBuild } from "../src/provider.js";
+import { setGrokBuildIsolateHost } from "../src/isolate/index.js";
 
 describe("a follow-up steer whose cancelled run keeps streaming", () => {
 	const fixturePath = fileURLToPath(new URL("./isolate-fixtures/child.mjs", import.meta.url));

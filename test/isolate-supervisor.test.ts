@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { createIsolateSupervisor } from "../src/grok-build-isolate-supervisor.js";
+import { createIsolateSupervisor } from "../src/isolate/supervisor.js";
 
 type Timer = { at: number; fn: () => void; cleared: boolean };
 

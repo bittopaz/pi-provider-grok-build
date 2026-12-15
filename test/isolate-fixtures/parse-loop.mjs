@@ -1,6 +1,6 @@
 import "./register-ts-hooks.mjs";
 
-const { parseParentMessage } = await import("../../src/grok-build-isolate.ts");
+const { parseParentMessage } = await import("../../src/isolate/index.ts");
 
 function reply(message, callback) {
 	if (typeof process.send !== "function") return;

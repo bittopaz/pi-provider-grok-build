@@ -180,7 +180,7 @@ function createProbingHost(): GrokBuildIsolateHost {
 }
 
 async function chooseFirst(init: IsolateInit): Promise<{ host?: GrokBuildIsolateHost; isolate: GrokBuildIsolate }> {
-	const { createChildIsolateHost } = await import("./grok-build-isolate-host.js");
+	const { createChildIsolateHost } = await import("./child-host.js");
 	const child = createChildIsolateHost({
 		limits: currentIsolateClocks(),
 		...(scriptOverride !== undefined ? { scriptPath: scriptOverride } : {}),
@@ -198,7 +198,7 @@ async function chooseFirst(init: IsolateInit): Promise<{ host?: GrokBuildIsolate
 		// next acquire tries a child again. A broken spawn mechanism costs one
 		// failed probe (<= bootMs) per acquire. If the fallback also fails, the
 		// caller sees the boot error, which says the session can retry.
-		const { createInProcessIsolateHost } = await import("./grok-build-isolate-inprocess.js");
+		const { createInProcessIsolateHost } = await import("./inprocess.js");
 		try {
 			const isolate = await createInProcessIsolateHost().acquire(init);
 			return { isolate };

@@ -4,9 +4,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { DEFAULT_ISOLATE_CLOCKS, IsolateUnavailableError, type GrokBuildIsolate, type IsolateClocks } from "../src/grok-build-isolate.js";
-import { writeCachedGrokBuildModels } from "../src/grok-build-model-cache.js";
-import { createChildIsolateHost, type IsolateLaunch } from "../src/grok-build-isolate-host.js";
+import { DEFAULT_ISOLATE_CLOCKS, IsolateUnavailableError, type GrokBuildIsolate, type IsolateClocks } from "../src/isolate/index.js";
+import { writeCachedGrokBuildModels } from "../src/model-cache.js";
+import { createChildIsolateHost, type IsolateLaunch } from "../src/isolate/child-host.js";
 
 const fixturePath = fileURLToPath(new URL("./isolate-fixtures/child.mjs", import.meta.url));
 const model = { id: "m" };

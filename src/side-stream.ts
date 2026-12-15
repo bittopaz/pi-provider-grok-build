@@ -3,9 +3,9 @@ import {
 	type ModelSelection,
 	type SDKUserMessage,
 } from "@cursor/sdk";
-import { grokBuildIsolateHost, type GrokBuildIsolate } from "./grok-build-isolate.js";
-import { grokBuildModelSelection } from "./grok-build-models.js";
-import { buildGrokBuildPrompt, grokBuildPromptImages, grokBuildReplayBudgetChars } from "./grok-build-prompt.js";
+import { grokBuildIsolateHost, type GrokBuildIsolate } from "./isolate/index.js";
+import { grokBuildModelSelection } from "./models.js";
+import { buildGrokBuildPrompt, grokBuildPromptImages, grokBuildReplayBudgetChars } from "./prompt.js";
 import {
 	ABORTED,
 	applyCatalogCost,
@@ -14,7 +14,7 @@ import {
 	promptText,
 	type GrokBuildTurn,
 	type ModelCallTokens,
-} from "./grok-build-session.js";
+} from "./session.js";
 
 // A one-off stream (grokBuildStreamIsSide) cannot share the session's Grok Build agent: it
 // would dispose the warm agent, advertise the session's tools to a caller with no

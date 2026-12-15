@@ -1,6 +1,6 @@
 ---- MODULE TurnProgress ----
 EXTENDS Integers
-\* One Pi turn in src/grok-build-session.ts, checked for a hang on "Working".
+\* One Pi turn in src/session.ts, checked for a hang on "Working".
 \*
 \* Each action is one yield point in that file. The names match the code:
 \*   Execute, Retry          customTools execute, scheduleFlush

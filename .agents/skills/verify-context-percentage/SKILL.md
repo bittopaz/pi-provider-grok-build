@@ -5,7 +5,7 @@ description: "Check that Pi's context percentage stays the latest model call div
 
 # Context percentage
 
-Pi auto-compacts from the context percentage. That percentage is `totalTokens` on the assistant message divided by the window `src/grok-build-models.ts` publishes. `totalTokens` stays the latest model call's `inputTokens` plus `outputTokens`, so several calls in one turn cannot fill the window while that latest call is still short of it.
+Pi auto-compacts from the context percentage. That percentage is `totalTokens` on the assistant message divided by the window `src/models.ts` publishes. `totalTokens` stays the latest model call's `inputTokens` plus `outputTokens`, so several calls in one turn cannot fill the window while that latest call is still short of it.
 
 The harm is a compact that throws away the conversation while the latest call still fits.
 
@@ -15,8 +15,8 @@ No verifier runs on this TypeScript. The check drives the real `streamGrokBuild`
 
 Run the check when a change edits any of these:
 
-- `applyModelCalls` or `splitModelCall` in `src/grok-build-session.ts`
-- `CONTEXT_WINDOWS`, `FALLBACK_CONTEXT_WINDOW`, `catalogModel`, or `grokBuildModelFromListItem` in `src/grok-build-models.ts`
+- `applyModelCalls` or `splitModelCall` in `src/session.ts`
+- `CONTEXT_WINDOWS`, `FALLBACK_CONTEXT_WINDOW`, `catalogModel`, or `grokBuildModelFromListItem` in `src/models.ts`
 
 Leave it alone for tool delivery, steer, and cost. Those do not set the context percentage.
 

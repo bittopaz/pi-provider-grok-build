@@ -18,7 +18,7 @@ vi.mock("node:fs/promises", async (importOriginal) => {
 	};
 });
 
-import { grokBuildTurnTraceEnabled, grokBuildTurnTraceFile, traceGrokBuildTurn } from "../src/grok-build-turn-trace.js";
+import { grokBuildTurnTraceEnabled, grokBuildTurnTraceFile, traceGrokBuildTurn } from "../src/turn-trace.js";
 
 type Env = Record<string, string | undefined>;
 

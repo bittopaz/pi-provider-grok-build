@@ -1,9 +1,9 @@
 import type { SDKJsonValue } from "@cursor/sdk";
 import { getAgentDir, type ExtensionAPI, type ToolInfo } from "@earendil-works/pi-coding-agent";
-import { normalizeGrokBuildApiKey } from "./grok-build-api-key.js";
-import { fallbackGrokBuildModel, loadGrokBuildModels, rememberedGrokBuildModels } from "./grok-build-models.js";
-import { resetGrokBuildSession, setGrokBuildSessionId, setGrokBuildToolSource, streamGrokBuild } from "./grok-build-provider.js";
-import { appendEarlierGrokBuildCalls, type GrokBuildToolSpec } from "./grok-build-session.js";
+import { normalizeGrokBuildApiKey } from "./api-key.js";
+import { fallbackGrokBuildModel, loadGrokBuildModels, rememberedGrokBuildModels } from "./models.js";
+import { resetGrokBuildSession, setGrokBuildSessionId, setGrokBuildToolSource, streamGrokBuild } from "./provider.js";
+import { appendEarlierGrokBuildCalls, type GrokBuildToolSpec } from "./session.js";
 
 function plainSchema(parameters: unknown): Record<string, SDKJsonValue> | undefined {
 	try {

@@ -11,7 +11,7 @@ The harm is a write that never runs. The model then reads the path, and the read
 
 ## When a change touches this
 
-Run the check when a change edits any of these in `src/grok-build-session.ts`:
+Run the check when a change edits any of these in `src/session.ts`:
 
 - `scheduleFlush`
 - the `step-started` and `step-completed` arms of `applyUpdate`
@@ -29,7 +29,7 @@ From the repo root, with Java 11 or later on `PATH`, or `JAVA` set to that binar
 
 The command downloads TLC 1.7.4 once, checks the jar's sha256, and refuses a different jar. It then does three things:
 
-1. `contract.mjs` reads `src/grok-build-session.ts` and checks that the model still describes it.
+1. `contract.mjs` reads `src/session.ts` and checks that the model still describes it.
 2. `model/SameStep.cfg` must pass. `TimerWaitsForStep` is true, matching the `stepOpen` guard.
 3. `model/SameStepBroken.cfg` must fail. That is the quiet timer delivering while the step is still open.
 
@@ -39,7 +39,7 @@ Read every TLC result with `/statechart`. Give it `model/SameStep.tla`, the conf
 
 ## What a failure means
 
-Replay the trace against `src/grok-build-session.ts` before changing either the code or the model.
+Replay the trace against `src/session.ts` before changing either the code or the model.
 
 - The contract names `hold` or `timer`, and the broken config fails. The code dropped the `stepOpen` guard. That is a bug. Do not weaken the property or the model to hide it, and do not change product code unless the user asks.
 - The contract names `start` or `complete`. `applyUpdate` no longer opens the step on `step-started` or delivers on `step-completed`. Read the function. If the behavior is the same and only the text moved, update `contract.mjs`. If a call can now be rejected while the step is open, treat it as a bug and say so.

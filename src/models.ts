@@ -1,7 +1,7 @@
 import { Cursor, type ModelListItem, type ModelParameterDefinition, type ModelSelection } from "@cursor/sdk";
 import type { ProviderModelConfig } from "@earendil-works/pi-coding-agent";
 import type { ThinkingLevelMap } from "@earendil-works/pi-ai";
-import { readCachedGrokBuildModels, writeCachedGrokBuildModels } from "./grok-build-model-cache.js";
+import { readCachedGrokBuildModels, writeCachedGrokBuildModels } from "./model-cache.js";
 
 export const FALLBACK_CURSOR_MODEL_ID = "grok-4.6";
 

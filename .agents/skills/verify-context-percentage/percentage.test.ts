@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import type { Model } from "@earendil-works/pi-ai";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { model, transcript } from "../../../test/grok-build-stream-harness.js";
+import { model, transcript } from "../../../test/stream-harness.js";
 
 const sdk = vi.hoisted(() => ({
 	create: vi.fn(),
@@ -19,8 +19,8 @@ vi.mock("@cursor/sdk", () => ({
 	},
 }));
 
-import { grokBuildModelFromListItem } from "../../../src/grok-build-models.js";
-import { resetGrokBuildSession, setGrokBuildToolSource, streamGrokBuild } from "../../../src/grok-build-provider.js";
+import { grokBuildModelFromListItem } from "../../../src/models.js";
+import { resetGrokBuildSession, setGrokBuildToolSource, streamGrokBuild } from "../../../src/provider.js";
 
 type Call = {
 	inputTokens: number;
@@ -36,7 +36,7 @@ const RANDOM_TURNS = 40;
 function publishedWindows(source: string): { windows: Map<string, number>; fallback: number } {
 	const table = source.match(/const CONTEXT_WINDOWS[\s\S]*?= \{([\s\S]*?)\n\};/);
 	const fallback = source.match(/const FALLBACK_CONTEXT_WINDOW = ([\d_]+);/);
-	if (!table?.[1] || !fallback?.[1]) throw new Error("src/grok-build-models.ts no longer has CONTEXT_WINDOWS and FALLBACK_CONTEXT_WINDOW.");
+	if (!table?.[1] || !fallback?.[1]) throw new Error("src/models.ts no longer has CONTEXT_WINDOWS and FALLBACK_CONTEXT_WINDOW.");
 	const windows = new Map<string, number>();
 	for (const match of table[1].matchAll(/"([^"]+)"\s*:\s*([\d_]+)/g)) {
 		const id = match[1];
@@ -156,7 +156,7 @@ describe("context percentage", () => {
 	});
 
 	it("stays the latest call divided by the published window", async () => {
-		const source = readFileSync(new URL("../../../src/grok-build-models.ts", import.meta.url), "utf8");
+		const source = readFileSync(new URL("../../../src/models.ts", import.meta.url), "utf8");
 		const { windows, fallback } = publishedWindows(source);
 		for (const [id, tokens] of windows) {
 			expect(listedWindow(id), `${id} lists a window other than the one CONTEXT_WINDOWS publishes`).toBe(tokens);

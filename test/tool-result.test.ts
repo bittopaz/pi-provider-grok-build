@@ -1,6 +1,6 @@
 import { readFileSync, rmSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { GROK_BUILD_TOOL_RESULT_JSON_LIMIT_BYTES, grokBuildToolResultText } from "../src/grok-build-tool-result.js";
+import { GROK_BUILD_TOOL_RESULT_JSON_LIMIT_BYTES, grokBuildToolResultText } from "../src/tool-result.js";
 
 function jsonBytes(text: string): number {
 	return Buffer.byteLength(JSON.stringify(text), "utf8");

@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 import { inspect } from "node:util";
 import { getAgentDir } from "@earendil-works/pi-coding-agent";
 import type { InteractionUpdate, RunResult } from "@cursor/sdk";
-import { readCachedGrokBuildModels } from "./grok-build-model-cache.js";
+import { readCachedGrokBuildModels } from "../model-cache.js";
 import {
 	IsolateUnavailableError,
 	currentIsolateClocks,
@@ -25,9 +25,9 @@ import {
 	type IsolateToolSpec,
 	type ParentToChild,
 	type SteerOutcome,
-} from "./grok-build-isolate.js";
-import { createIsolateSupervisor, type IsolateSupervisor } from "./grok-build-isolate-supervisor.js";
-import { errorText, scrubGrokBuildText } from "./grok-build-output.js";
+} from "./index.js";
+import { createIsolateSupervisor, type IsolateSupervisor } from "./supervisor.js";
+import { errorText, scrubGrokBuildText } from "../output.js";
 
 export type IsolateLaunch = {
 	scriptPath?: string;
@@ -59,7 +59,7 @@ const childStdio: ["ignore", "ignore", "ignore", "ipc"] = ["ignore", "ignore", "
 
 export function createChildIsolateHost(launch: IsolateLaunch = {}): GrokBuildIsolateHost {
 	const clocks = currentIsolateClocks(launch.limits);
-	const scriptPath = launch.scriptPath ?? fileURLToPath(new URL("./grok-build-isolate-child.js", import.meta.url));
+	const scriptPath = launch.scriptPath ?? fileURLToPath(new URL("./child.js", import.meta.url));
 	const execPath = launch.execPath ?? process.execPath;
 	const storePrefix = launch.storePrefix ?? "pi-grok-build-";
 	return {

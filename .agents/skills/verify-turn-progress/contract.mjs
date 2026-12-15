@@ -3,7 +3,7 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "../../..");
-const source = readFileSync(resolve(root, "src/grok-build-session.ts"), "utf8");
+const source = readFileSync(resolve(root, "src/session.ts"), "utf8");
 
 function bodyOf(signature) {
   const start = source.indexOf(signature);
@@ -59,18 +59,20 @@ has(
     && drive.includes('reason: "stop"'),
 );
 
+const finish = bodyOf("function finishSink");
 const aborted = bodyOf("function finishAborted");
-has(
-  "abort",
-  aborted.includes('current.partial.stopReason = "aborted"')
-    && aborted.includes('reason: "aborted"'),
-);
-
 const error = bodyOf("function finishError");
 has(
+  "abort",
+  finish.includes("current.partial.stopReason = reason")
+    && finish.includes("reason, error: current.partial")
+    && aborted.includes('finishSink(current, "aborted", ABORTED)'),
+);
+has(
   "error",
-  error.includes('current.partial.stopReason = "error"')
-    && error.includes('reason: "error"'),
+  finish.includes("current.partial.stopReason = reason")
+    && finish.includes("reason, error: current.partial")
+    && error.includes('finishSink(current, "error", message)'),
 );
 
 if (missing.length === 0) {
@@ -92,7 +94,7 @@ if (missing.includes("steer")) {
 }
 if (hang.length === 0) {
   process.stderr.write(
-    "A close that the model treats as one step no longer matches src/grok-build-session.ts. Update the model from the code before trusting a pass.\n",
+    "A close that the model treats as one step no longer matches src/session.ts. Update the model from the code before trusting a pass.\n",
   );
 }
 process.exit(missing.includes("quiet") ? 2 : missing.includes("steer") ? 3 : 4);

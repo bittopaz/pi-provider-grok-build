@@ -3,10 +3,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
-import { setGrokBuildIsolateHost } from "../src/grok-build-isolate.js";
-import { createChildIsolateHost } from "../src/grok-build-isolate-host.js";
-import { resetGrokBuildSession, streamGrokBuild } from "../src/grok-build-provider.js";
-import { model, transcript } from "./grok-build-stream-harness.js";
+import { setGrokBuildIsolateHost } from "../src/isolate/index.js";
+import { createChildIsolateHost } from "../src/isolate/child-host.js";
+import { resetGrokBuildSession, streamGrokBuild } from "../src/provider.js";
+import { model, transcript } from "./stream-harness.js";
 
 const fixturePath = fileURLToPath(new URL("./isolate-fixtures/child.mjs", import.meta.url));
 

@@ -2,7 +2,7 @@ import { spawn } from "node:child_process";
 import { appendFileSync, openSync, writeFileSync } from "node:fs";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
-const childPath = fileURLToPath(new URL("../../src/grok-build-isolate-child.ts", import.meta.url));
+const childPath = fileURLToPath(new URL("../../src/isolate/child.ts", import.meta.url));
 const hookPath = fileURLToPath(new URL("./register-ts-hooks.mjs", import.meta.url));
 const pidFile = process.argv[2];
 if (!pidFile) process.exit(2);

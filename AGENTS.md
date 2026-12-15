@@ -18,7 +18,7 @@ The SDK reports an MCP tool result's image data as protobuf bytes while its upda
 
 ## Models
 
-Publish the windows in `CONTEXT_WINDOWS` in `src/grok-build-models.ts`. An id missing from that table is 128000 tokens. Output is 16384 tokens. Every model accepts images.
+Publish the windows in `CONTEXT_WINDOWS` in `src/models.ts`. An id missing from that table is 128000 tokens. Output is 16384 tokens. Every model accepts images.
 
 When Pi refreshes models without a network, publish the last successful `Cursor.models.list` for that API key. If the list call fails, do the same when a saved list exists. A list call that does not answer within ten seconds counts as a failure, and the refresh honors the abort signal Pi passes. An empty list, a missing API key, or no saved list publishes only `grok-4.6`.
 

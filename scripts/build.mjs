@@ -166,7 +166,7 @@ async function main() {
 	await rm(stagingDir, RM_OPTIONS);
 	await compileToStaging(cwd, stagingDir);
 	await publishStaging(stagingDir, join(cwd, "dist"));
-	const childEntry = join(cwd, "dist", "grok-build-isolate-child.js");
+	const childEntry = join(cwd, "dist", "isolate", "child.js");
 	if (!existsSync(childEntry)) throw new Error(`isolate child entry missing at ${childEntry}`);
 }
 

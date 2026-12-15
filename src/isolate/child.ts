@@ -8,8 +8,8 @@ import {
 	type SDKCustomToolResult,
 	type SDKJsonValue,
 } from "@cursor/sdk";
-import { errorText, withMutedSdkOutput } from "./grok-build-output.js";
-import { parseParentMessage, type ChildToParent, type ParentToChild } from "./grok-build-isolate.js";
+import { errorText, withMutedSdkOutput } from "../output.js";
+import { parseParentMessage, type ChildToParent, type ParentToChild } from "./index.js";
 
 const runs = new Map<string, Run>();
 const toolWaiters = new Map<string, {

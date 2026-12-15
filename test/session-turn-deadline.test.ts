@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { model, transcript } from "./grok-build-stream-harness.js";
+import { model, transcript } from "./stream-harness.js";
 
 const sdk = vi.hoisted(() => ({
 	create: vi.fn(),
@@ -19,10 +19,10 @@ vi.mock("@cursor/sdk", () => ({
 	},
 }));
 
-import { resetGrokBuildSession, streamGrokBuild } from "../src/grok-build-provider.js";
-import { setGrokBuildIsolateHost } from "../src/grok-build-isolate.js";
-import { createInProcessIsolateHost } from "../src/grok-build-isolate-inprocess.js";
-import { TURN_DEADLINE_MS, setGrokBuildTurnDeadlineMs } from "../src/grok-build-session.js";
+import { resetGrokBuildSession, streamGrokBuild } from "../src/provider.js";
+import { setGrokBuildIsolateHost } from "../src/isolate/index.js";
+import { createInProcessIsolateHost } from "../src/isolate/inprocess.js";
+import { TURN_DEADLINE_MS, setGrokBuildTurnDeadlineMs } from "../src/session.js";
 
 setGrokBuildIsolateHost(createInProcessIsolateHost());
 

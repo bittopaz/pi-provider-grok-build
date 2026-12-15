@@ -9,7 +9,7 @@ import {
 	type Run,
 	type SDKAgent,
 } from "@cursor/sdk";
-import { withMutedSdkOutput } from "./grok-build-output.js";
+import { withMutedSdkOutput } from "../output.js";
 import {
 	IsolateUnavailableError,
 	type GrokBuildIsolate,
@@ -17,7 +17,7 @@ import {
 	type GrokBuildIsolateRun,
 	type IsolateEvent,
 	type SteerOutcome,
-} from "./grok-build-isolate.js";
+} from "./index.js";
 
 export function createInProcessIsolateHost(): GrokBuildIsolateHost {
 	return {

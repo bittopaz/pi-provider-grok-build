@@ -1,6 +1,6 @@
 ---
 name: verify-turn-progress
-description: "Check that a Pi turn in src/grok-build-session.ts cannot stay on Working. Use when editing the session, the tool flush, a parked tool, steer, an image follow-up, or abort."
+description: "Check that a Pi turn in src/session.ts cannot stay on Working. Use when editing the session, the tool flush, a parked tool, steer, an image follow-up, or abort."
 ---
 
 # Turn progress
@@ -9,11 +9,11 @@ A Pi turn that has started does not stay on Working. It reaches a tool delivery,
 
 The harm is the one that used to sit on screen: Pi keeps showing Working, and the turn never finishes.
 
-The check is a TLA+ model of `src/grok-build-session.ts`, run with TLC 1.7.4. The question is whether the quiet timer, the tool list, a parked call, steer, an image, and abort can line up into a hang. A test only covers the orders someone wrote. TLC covers every order inside the bounds below.
+The check is a TLA+ model of `src/session.ts`, run with TLC 1.7.4. The question is whether the quiet timer, the tool list, a parked call, steer, an image, and abort can line up into a hang. A test only covers the orders someone wrote. TLC covers every order inside the bounds below.
 
 ## When a change touches this
 
-Run the check when a change edits any of these in `src/grok-build-session.ts`:
+Run the check when a change edits any of these in `src/session.ts`:
 
 - `runGrokBuildTurn`, `planSteer`, `resumeParked`
 - `scheduleFlush`, `flushParks`
@@ -33,7 +33,7 @@ From the repo root, with Java 11 or later on `PATH`, or `JAVA` set to that binar
 
 The command downloads TLC 1.7.4 once, checks the jar's sha256, and refuses a different jar. It then does four things:
 
-1. `contract.mjs` reads `src/grok-build-session.ts` and checks that the model still describes it.
+1. `contract.mjs` reads `src/session.ts` and checks that the model still describes it.
 2. `model/TurnProgress.cfg` must pass. Both flags match the current code: the quiet timer clears the announced count, and the parked tool is resolved before steer.
 3. `model/TurnProgressBrokenQuiet.cfg` must fail. That is the timer calling `flushParks` while the announced count is still short.
 4. `model/TurnProgressBrokenSteer.cfg` must fail. That is `await planSteer` before `resolvePark`.
@@ -44,7 +44,7 @@ Read every TLC result with `/statechart`. Give it `model/TurnProgress.tla`, the 
 
 ## What a failure means
 
-Replay the trace against `src/grok-build-session.ts` before changing either the code or the model.
+Replay the trace against `src/session.ts` before changing either the code or the model.
 
 - The contract names `quiet` or `steer`, and the matching broken config fails. The code dropped a guard the property needs. That is a bug. Do not weaken the property or the model to hide it, and do not change product code unless the user asks.
 - The contract fails on `flush`, `reply`, `error`, `abort`, or `image`. A close the model treats as one step no longer matches the file. Read the function. If the behavior is the same and only the text moved, update `contract.mjs`. If a stream can now stay open, treat it as a bug and say so.

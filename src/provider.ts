@@ -8,10 +8,10 @@ import {
 	type TranscriptContext,
 	type Usage,
 } from "@earendil-works/pi-ai";
-import { resolveGrokBuildApiKey } from "./grok-build-api-key.js";
-import { scrubGrokBuildText } from "./grok-build-output.js";
-import { runGrokBuildSideStream } from "./grok-build-side-stream.js";
-import { grokBuildStreamIsSide, resetGrokBuildSession, runGrokBuildTurn, setGrokBuildSessionId, setGrokBuildToolSource } from "./grok-build-session.js";
+import { resolveGrokBuildApiKey } from "./api-key.js";
+import { scrubGrokBuildText } from "./output.js";
+import { runGrokBuildSideStream } from "./side-stream.js";
+import { grokBuildStreamIsSide, resetGrokBuildSession, runGrokBuildTurn, setGrokBuildSessionId, setGrokBuildToolSource } from "./session.js";
 
 const MISSING_KEY = "Grok Build needs an API key from GROK_BUILD_API_KEY or /login.";
 

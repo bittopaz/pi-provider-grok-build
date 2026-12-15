@@ -2,7 +2,7 @@ import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { grokBuildToolArgsDebugEnabled, grokBuildToolArgsDebugFile, logGrokBuildToolArgs } from "../src/grok-build-tool-args-debug.js";
+import { grokBuildToolArgsDebugEnabled, grokBuildToolArgsDebugFile, logGrokBuildToolArgs } from "../src/tool-args-debug.js";
 
 type Env = Record<string, string | undefined>;
 

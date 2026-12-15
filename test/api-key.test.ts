@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { normalizeGrokBuildApiKey, resolveGrokBuildApiKey } from "../src/grok-build-api-key.js";
+import { normalizeGrokBuildApiKey, resolveGrokBuildApiKey } from "../src/api-key.js";
 
 const SAVED_ENV: Array<[string, string | undefined]> = [];
 

@@ -20,12 +20,12 @@ import {
 	type ToolResultMessage,
 	type Usage,
 } from "@earendil-works/pi-ai";
-import { grokBuildModelSelection } from "./grok-build-models.js";
-import { logGrokBuildToolArgs } from "./grok-build-tool-args-debug.js";
-import { traceGrokBuildTurn } from "./grok-build-turn-trace.js";
-import { grokBuildToolResultText } from "./grok-build-tool-result.js";
-import { grokBuildIsolateHost, type GrokBuildIsolate, type GrokBuildIsolateRun, type IsolateTool } from "./grok-build-isolate.js";
-import { buildGrokBuildPrompt, grokBuildMessageMark, grokBuildPendingUserText, grokBuildPromptImages, grokBuildReplayBudgetChars } from "./grok-build-prompt.js";
+import { grokBuildModelSelection } from "./models.js";
+import { logGrokBuildToolArgs } from "./tool-args-debug.js";
+import { traceGrokBuildTurn } from "./turn-trace.js";
+import { grokBuildToolResultText } from "./tool-result.js";
+import { grokBuildIsolateHost, type GrokBuildIsolate, type GrokBuildIsolateRun, type IsolateTool } from "./isolate/index.js";
+import { buildGrokBuildPrompt, grokBuildMessageMark, grokBuildPendingUserText, grokBuildPromptImages, grokBuildReplayBudgetChars } from "./prompt.js";
 
 export const ABORTED = "Grok Build request was aborted.";
 

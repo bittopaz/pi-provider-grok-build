@@ -1,7 +1,7 @@
 ---- MODULE SameStep ----
 EXTENDS Integers
 
-\* One Grok Build model step in src/grok-build-session.ts.
+\* One Grok Build model step in src/session.ts.
 \*
 \* StepStart     applyUpdate on step-started. It sets stepOpen and scheduleFlush
 \*              clears the timer while the announced set is still short.

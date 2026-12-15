@@ -15,10 +15,10 @@ import {
 	setGrokBuildIsolateScript,
 	type GrokBuildIsolate,
 	type IsolateClocks,
-} from "../src/grok-build-isolate.js";
-import { createChildIsolateHost } from "../src/grok-build-isolate-host.js";
-import { resetGrokBuildSession, streamGrokBuild } from "../src/grok-build-provider.js";
-import { model as sessionModel, transcript } from "./grok-build-stream-harness.js";
+} from "../src/isolate/index.js";
+import { createChildIsolateHost } from "../src/isolate/child-host.js";
+import { resetGrokBuildSession, streamGrokBuild } from "../src/provider.js";
+import { model as sessionModel, transcript } from "./stream-harness.js";
 const model = { id: "m" };
 const fast: IsolateClocks = {
 	pingMs: 40,

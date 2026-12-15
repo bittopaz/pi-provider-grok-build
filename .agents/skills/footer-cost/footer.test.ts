@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { model, transcript } from "../../../test/grok-build-stream-harness.js";
+import { model, transcript } from "../../../test/stream-harness.js";
 
 const sdk = vi.hoisted(() => ({
 	create: vi.fn(),
@@ -17,7 +17,7 @@ vi.mock("@cursor/sdk", () => ({
 	},
 }));
 
-import { resetGrokBuildSession, setGrokBuildToolSource, streamGrokBuild } from "../../../src/grok-build-provider.js";
+import { resetGrokBuildSession, setGrokBuildToolSource, streamGrokBuild } from "../../../src/provider.js";
 
 const grok = {
 	...model,

@@ -1,6 +1,6 @@
 import type { Model } from "@earendil-works/pi-ai";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { model, transcript } from "./grok-build-stream-harness.js";
+import { model, transcript } from "./stream-harness.js";
 
 const sdk = vi.hoisted(() => ({
 	create: vi.fn(),
@@ -20,12 +20,12 @@ vi.mock("@cursor/sdk", () => ({
 	},
 }));
 
-import { grokBuildModelFromListItem } from "../src/grok-build-models.js";
-import { withMutedSdkOutput } from "../src/grok-build-output.js";
-import { resetGrokBuildSession, setGrokBuildToolSource, streamGrokBuild } from "../src/grok-build-provider.js";
-import { appendEarlierGrokBuildCalls } from "../src/grok-build-session.js";
-import { setGrokBuildIsolateHost } from "../src/grok-build-isolate.js";
-import { createInProcessIsolateHost } from "../src/grok-build-isolate-inprocess.js";
+import { grokBuildModelFromListItem } from "../src/models.js";
+import { withMutedSdkOutput } from "../src/output.js";
+import { resetGrokBuildSession, setGrokBuildToolSource, streamGrokBuild } from "../src/provider.js";
+import { appendEarlierGrokBuildCalls } from "../src/session.js";
+import { setGrokBuildIsolateHost } from "../src/isolate/index.js";
+import { createInProcessIsolateHost } from "../src/isolate/inprocess.js";
 
 setGrokBuildIsolateHost(createInProcessIsolateHost());
 
