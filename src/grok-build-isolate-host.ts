@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { inspect } from "node:util";
 import { getAgentDir } from "@earendil-works/pi-coding-agent";
-import type { RunResult } from "@cursor/sdk";
+import type { InteractionUpdate, RunResult } from "@cursor/sdk";
 import { readCachedGrokBuildModels } from "./grok-build-model-cache.js";
 import {
 	IsolateUnavailableError,
@@ -115,7 +115,15 @@ function bindChild(child: ChildProcess, storeDir: string, clocks: IsolateClocks,
 	let supervisor: IsolateSupervisor | undefined;
 	let disposePromise: Promise<void> | undefined;
 	let disposeFinish: (() => void) | undefined;
-	let onDelta: ((update: ChildToParent & { kind: "delta" }) => void) | undefined;
+	// Delta frames carry the id of the send whose run produced them, so each
+	// send's frames reach only its own callback. Routing by id keeps a
+	// cancelled or replaced run's late frames off the newest send's callback,
+	// where they would stream into the live turn's message and cut it as a
+	// rewrite. A frame whose send is unknown is debris and is dropped. The
+	// handlers live as long as the isolate: the run a steer queues streams
+	// through the send that steered, so its frames must keep flowing after the
+	// steered-from run settles.
+	const deltaHandlers = new Map<string, (update: InteractionUpdate) => void>();
 	let activeTools: Record<string, IsolateTool> = {};
 	const waiters = new Map<string, Waiter>();
 	const runs = new Map<string, RunSlot>();
@@ -135,6 +143,7 @@ function bindChild(child: ChildProcess, storeDir: string, clocks: IsolateClocks,
 		supervisor?.stop();
 		clearTimeout(bootTimer);
 		killGroup();
+		deltaHandlers.clear();
 		const error = death;
 		for (const waiter of waiters.values()) waiter.reject(error);
 		waiters.clear();
@@ -331,9 +340,11 @@ function bindChild(child: ChildProcess, storeDir: string, clocks: IsolateClocks,
 				if (!ready) die("boot", message.message);
 				return;
 			}
-			case "delta":
-				onDelta?.(message);
+			case "delta": {
+				const handler = deltaHandlers.get(message.id);
+				if (handler) handler(message.update);
 				return;
+			}
 			case "run-settled":
 				settleRun(message.runId, message.result);
 				return;
@@ -370,15 +381,21 @@ function bindChild(child: ChildProcess, storeDir: string, clocks: IsolateClocks,
 		async send(message, options) {
 			if (death) throw death;
 			activeTools = options.customTools ?? {};
-			onDelta = (frame) => options.onDelta(frame.update);
+			const id = randomUUID();
+			// Registered before the rpc posts: a run's first deltas can precede
+			// the sent reply.
+			deltaHandlers.set(id, options.onDelta);
 			const reply = await rpc({
 				kind: "send",
-				id: randomUUID(),
+				id,
 				message,
 				model: options.model,
 				tools: toolSpecs(options.customTools),
 			});
-			if (reply.kind !== "sent") throw new Error("Grok Build agent isolate send failed.");
+			if (reply.kind !== "sent") {
+				deltaHandlers.delete(id);
+				throw new Error("Grok Build agent isolate send failed.");
+			}
 			return materialize(reply.runId, reply.canSteer);
 		},
 		async getUsage() {

@@ -3,7 +3,7 @@ import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { DEFAULT_ISOLATE_CLOCKS, IsolateUnavailableError, type GrokBuildIsolate, type IsolateClocks } from "../src/grok-build-isolate.js";
 import { writeCachedGrokBuildModels } from "../src/grok-build-model-cache.js";
 import { createChildIsolateHost, type IsolateLaunch } from "../src/grok-build-isolate-host.js";
@@ -330,6 +330,28 @@ describe("child isolate host", () => {
 		}).then(() => undefined, (caught: unknown) => caught), 8_000, "late delta");
 		expect(texts).toEqual(["one"]);
 		expect(error).toBeInstanceOf(IsolateUnavailableError);
+	});
+
+	// A second send on the same isolate must not receive the first run's
+	// delta frames. The frames carry the id of the send whose run produced
+	// them; routing them anywhere else lets a cancelled run's dying deltas
+	// stream into the next turn's message and cut it as a rewrite.
+	it("routes each send's delta frames only to that send", async () => {
+		const isolate = await acquire("leak");
+		held = isolate;
+		const first: string[] = [];
+		const second: string[] = [];
+		const collect = (into: string[]) => (update: { type: string; text?: string }) => {
+			if (update.type === "text-delta" && update.text) into.push(update.text);
+		};
+		const runOne = await deadline(isolate.send("first", { model, onDelta: collect(first) }), 8_000, "leak send one");
+		const runTwo = await deadline(isolate.send("second", { model, onDelta: collect(second) }), 8_000, "leak send two");
+		const results = await Promise.all([runOne.wait(), runTwo.wait()]);
+		expect(results.map((result) => result.status)).toEqual(["finished", "finished"]);
+		// The last old frame is delivered after both runs settled, and the
+		// waits can resolve before the host reads it, so wait for it here.
+		await vi.waitFor(() => expect(first).toEqual(["old-live", "old-debris", "old-late", "old-after-settle"]));
+		expect(second).toEqual(["new-live"]);
 	});
 
 	it("removes storeDir after the child exits", async () => {
