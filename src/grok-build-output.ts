@@ -1,3 +1,7 @@
+export function errorText(error: unknown): string {
+	return error instanceof Error ? error.message : String(error);
+}
+
 function chunkText(chunk: string | Uint8Array): string {
 	return typeof chunk === "string" ? chunk : Buffer.from(chunk).toString("utf8");
 }

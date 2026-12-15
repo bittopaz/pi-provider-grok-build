@@ -8,7 +8,7 @@ import {
 	type SDKCustomToolResult,
 	type SDKJsonValue,
 } from "@cursor/sdk";
-import { withMutedSdkOutput } from "./grok-build-output.js";
+import { errorText, withMutedSdkOutput } from "./grok-build-output.js";
 import { parseParentMessage, type ChildToParent, type ParentToChild } from "./grok-build-isolate.js";
 
 const runs = new Map<string, Run>();
@@ -24,27 +24,7 @@ function reply(message: ChildToParent, callback?: () => void): void {
 	else process.send(message);
 }
 
-function errorText(error: unknown): string {
-	return error instanceof Error ? error.message : String(error);
-}
-
-function isPing(value: unknown): value is { id: string; seq: number } {
-	return typeof value === "object"
-		&& value !== null
-		&& !Array.isArray(value)
-		&& "kind" in value
-		&& value.kind === "ping"
-		&& "id" in value
-		&& typeof value.id === "string"
-		&& "seq" in value
-		&& typeof value.seq === "number";
-}
-
 process.on("message", (raw: unknown) => {
-	if (isPing(raw)) {
-		reply({ kind: "pong", id: raw.id, seq: raw.seq });
-		return;
-	}
 	const message = parseParentMessage(raw);
 	if (!message) {
 		reply({ kind: "fail", id: "bad-frame", message: "unrecognized isolate frame" });

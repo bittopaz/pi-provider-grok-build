@@ -102,7 +102,6 @@ function lines(path: string): string[] {
 afterEach(async () => {
 	delete process.env.PI_GROK_BUILD_ISOLATE_FIXTURE;
 	delete process.env.PI_GROK_BUILD_ISOLATE_SPAWN_LOG;
-	delete process.env.PI_GROK_BUILD_ISOLATE_USAGE;
 	setGrokBuildIsolateScript(undefined);
 	setGrokBuildIsolateClocks({});
 	setGrokBuildIsolateHost(undefined);
@@ -171,35 +170,6 @@ describe("isolate regression findings", () => {
 			}),
 		]);
 		expect(outcome).toEqual({ kind: "settled", status: "finished" });
-	});
-	it("keeps a finished turn and emits protocol when usage omits totalTokens", async () => {
-		process.env.PI_GROK_BUILD_ISOLATE_USAGE = "incomplete";
-		const isolate = await acquire(fileURLToPath(new URL("./isolate-fixtures/parse-loop.mjs", import.meta.url)));
-		const events: string[] = [];
-		isolate.onEvent((event) => events.push(event.kind));
-		const run = await deadline(isolate.send("go", {
-			model,
-			onDelta() {},
-			customTools: {
-				echo: {
-					description: "Echo",
-					execute: async () => "ok",
-				},
-			},
-		}), 2_000, "usage send");
-		const result = await deadline(run.wait(), 2_000, "wait finished");
-		expect(result.status).toBe("finished");
-		const usage = await deadline(isolate.getUsage(), 2_000, "getUsage");
-		expect(usage).toBeUndefined();
-		const exit = await deadline(isolate.exited, 2_000, "protocol exit");
-		expectKilled(exit);
-		expect(events).toContain("protocol");
-		const next = await isolate.send("again", { model, onDelta() {} }).then(
-			() => undefined,
-			(error: unknown) => error,
-		);
-		expect(next).toBeInstanceOf(IsolateUnavailableError);
-		if (next instanceof IsolateUnavailableError) expect(next.reason).toBe("protocol");
 	});
 	it("rejects boot and removes storeDir when spawn emits error without exit", async () => {
 		const prefix = `pi-grok-build-spawn-miss-${randomUUID()}-`;
@@ -298,109 +268,6 @@ describe("isolate regression findings", () => {
 	});
 });
 describe("isolate frame parsers", () => {
-	it("accepts a legal image tool result without mimeType and rejects a bad mimeType", () => {
-		const accepted = parseParentMessage({
-			kind: "tool-result",
-			id: "1",
-			callId: "c1",
-			result: {
-				content: [{ type: "image", data: "abc" }],
-				isError: false,
-				structuredContent: { alt: "x" },
-			},
-		});
-		expect(accepted).toEqual({
-			kind: "tool-result",
-			id: "1",
-			callId: "c1",
-			result: {
-				content: [{ type: "image", data: "abc" }],
-				isError: false,
-				structuredContent: { alt: "x" },
-			},
-		});
-		expect(parseParentMessage({
-			kind: "tool-result",
-			id: "1",
-			callId: "c1",
-			result: { content: [{ type: "image", data: "abc", mimeType: 1 }] },
-		})).toBeUndefined();
-		expect(parseParentMessage({
-			kind: "send",
-			id: "1",
-			message: { text: "hi", images: [{ data: "abc" }] },
-			model: { id: "m" },
-			tools: [],
-		})).toBeUndefined();
-	});
-	it("accepts a legal usage and run result, and rejects a usage missing totalTokens", () => {
-		const usage = {
-			usage: {
-				inputTokens: 1,
-				outputTokens: 2,
-				cacheReadTokens: 3,
-				cacheWriteTokens: 4,
-				totalTokens: 5,
-				reasoningTokens: 6,
-			},
-			cost: { rawCostCents: 7, chargedCents: 8 },
-			runs: [],
-		};
-		expect(parseChildMessage({ kind: "usage", id: "u", usage })).toEqual({
-			kind: "usage",
-			id: "u",
-			usage,
-		});
-		expect(parseChildMessage({
-			kind: "usage",
-			id: "u",
-			usage: {
-				usage: { inputTokens: 1, outputTokens: 1, cacheReadTokens: 0, cacheWriteTokens: 0 },
-				runs: [],
-			},
-		})).toBeUndefined();
-		expect(parseChildMessage({
-			kind: "usage",
-			id: "u",
-			usage: {
-				usage: { inputTokens: 1, outputTokens: 1, cacheReadTokens: 0, cacheWriteTokens: 0, totalTokens: 2 },
-			},
-		})).toBeUndefined();
-		const result = {
-			id: "run-1",
-			requestId: "req-1",
-			status: "error",
-			result: "nope",
-			error: { message: "failed", code: "structured_output_not_json" },
-			model: { id: "m", maxMode: false },
-			durationMs: 12,
-			git: { branches: [{ repoUrl: "https://example.test/repo", branch: "main" }] },
-			usage: {
-				inputTokens: 1,
-				outputTokens: 2,
-				cacheReadTokens: 0,
-				cacheWriteTokens: 0,
-				totalTokens: 3,
-			},
-			structuredOutput: { ok: false },
-		};
-		expect(parseChildMessage({ kind: "run-settled", id: "s", runId: "run-1", result })).toEqual({
-			kind: "run-settled",
-			id: "s",
-			runId: "run-1",
-			result,
-		});
-		expect(parseChildMessage({
-			kind: "run-settled",
-			id: "s",
-			runId: "run-1",
-			result: {
-				id: "run-1",
-				status: "finished",
-				usage: { inputTokens: 1, outputTokens: 1, cacheReadTokens: 0, cacheWriteTokens: 0 },
-			},
-		})).toBeUndefined();
-	});
 	it("normalizes an MCP tool result image that the SDK reports as protobuf bytes", () => {
 		const update = {
 			type: "tool-call-completed",

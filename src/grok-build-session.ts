@@ -70,7 +70,6 @@ type Park = {
 
 type Live = {
 	agent: GrokBuildIsolate;
-	storeDir: string;
 	key: string;
 	system: string;
 	seen: string[];
@@ -1148,7 +1147,7 @@ async function createLive(
 		mcp,
 		cwd: process.cwd(),
 	});
-	return { agent, storeDir: agent.storeDir, key, system, seen: [] };
+	return { agent, key, system, seen: [] };
 }
 
 function watchIsolate(created: Live): void {
@@ -1229,26 +1228,23 @@ function fail(turn: GrokBuildTurn, message: string): void {
 	turn.stream.push({ type: "error", reason: "error", error: turn.partial });
 }
 
-function finishAborted(current: Sink): void {
+function finishSink(current: Sink, reason: "aborted" | "error", message: string): void {
 	if (current.closed) return;
 	returnHeldThinking(current);
 	settleCalls(current.partial.usage, usageModel);
-	current.partial.stopReason = "aborted";
-	current.partial.errorMessage = ABORTED;
+	current.partial.stopReason = reason;
+	current.partial.errorMessage = message;
 	closeSink(current);
-	void traceGrokBuildTurn("close", { reason: "aborted" });
-	current.stream.push({ type: "error", reason: "aborted", error: current.partial });
+	void traceGrokBuildTurn("close", { reason });
+	current.stream.push({ type: "error", reason, error: current.partial });
+}
+
+function finishAborted(current: Sink): void {
+	finishSink(current, "aborted", ABORTED);
 }
 
 function finishError(current: Sink, message: string): void {
-	if (current.closed) return;
-	returnHeldThinking(current);
-	settleCalls(current.partial.usage, usageModel);
-	current.partial.stopReason = "error";
-	current.partial.errorMessage = message;
-	closeSink(current);
-	void traceGrokBuildTurn("close", { reason: "error" });
-	current.stream.push({ type: "error", reason: "error", error: current.partial });
+	finishSink(current, "error", message);
 }
 
 // The streamed answer is final and Grok Build started rewriting it. Close the

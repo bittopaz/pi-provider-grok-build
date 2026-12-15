@@ -27,7 +27,7 @@ import {
 	type SteerOutcome,
 } from "./grok-build-isolate.js";
 import { createIsolateSupervisor, type IsolateSupervisor } from "./grok-build-isolate-supervisor.js";
-import { scrubGrokBuildText } from "./grok-build-output.js";
+import { errorText, scrubGrokBuildText } from "./grok-build-output.js";
 
 export type IsolateLaunch = {
 	scriptPath?: string;
@@ -514,10 +514,6 @@ function killDirect(pid: number): void {
 function describeExit(code: number | null, signal: NodeJS.Signals | null): string {
 	if (signal) return `signal ${signal}`;
 	return `code ${code ?? "none"}`;
-}
-
-function errorText(error: unknown): string {
-	return error instanceof Error ? error.message : String(error);
 }
 
 // Nothing else records a frame the child sent that parseChildMessage rejects,

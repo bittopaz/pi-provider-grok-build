@@ -91,10 +91,9 @@ function parameterValues(parameter: ModelParameterDefinition): Set<string> {
 
 function contextTokens(value: string): number | undefined {
 	const match = /^(\d+)(k|m)$/i.exec(value.trim());
-	if (!match || match[1] === undefined || match[2] === undefined) return undefined;
+	if (!match) return undefined;
 	const amount = Number(match[1]);
-	if (!Number.isFinite(amount) || amount <= 0) return undefined;
-	return amount * (match[2].toLowerCase() === "m" ? 1_000_000 : 1_000);
+	return amount > 0 ? amount * (match[2].toLowerCase() === "m" ? 1_000_000 : 1_000) : undefined;
 }
 
 function contextParameter(item: ModelListItem, contextWindow: number): { id: string; value: string } | undefined {

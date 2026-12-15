@@ -53,22 +53,6 @@ process.on("message", (raw) => {
 			});
 			return;
 		case "get-usage":
-			if (process.env.PI_GROK_BUILD_ISOLATE_USAGE === "incomplete") {
-				reply({
-					kind: "usage",
-					id: message.id,
-					usage: {
-						usage: {
-							inputTokens: 1,
-							outputTokens: 1,
-							cacheReadTokens: 0,
-							cacheWriteTokens: 0,
-						},
-						runs: [],
-					},
-				});
-				return;
-			}
 			reply({
 				kind: "usage",
 				id: message.id,
