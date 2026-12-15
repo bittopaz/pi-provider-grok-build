@@ -3,7 +3,8 @@ import { getAgentDir, type ExtensionAPI, type ToolInfo } from "@earendil-works/p
 import { normalizeGrokBuildApiKey } from "./api-key.js";
 import { fallbackGrokBuildModel, loadGrokBuildModels, rememberedGrokBuildModels } from "./models.js";
 import { resetGrokBuildSession, setGrokBuildSessionId, setGrokBuildToolSource, streamGrokBuild } from "./provider.js";
-import { appendEarlierGrokBuildCalls, type GrokBuildToolSpec } from "./session.js";
+import { appendEarlierGrokBuildCalls } from "./usage.js";
+import { type GrokBuildToolSpec } from "./session.js";
 
 function plainSchema(parameters: unknown): Record<string, SDKJsonValue> | undefined {
 	try {

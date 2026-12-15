@@ -15,7 +15,7 @@ No verifier runs on this TypeScript. The check drives the real `streamGrokBuild`
 
 Run the check when a change edits any of these:
 
-- `applyModelCalls` or `splitModelCall` in `src/session.ts`
+- `applyModelCalls` or `splitModelCall` in `src/usage.ts`
 - `CONTEXT_WINDOWS`, `FALLBACK_CONTEXT_WINDOW`, `catalogModel`, or `grokBuildModelFromListItem` in `src/models.ts`
 
 Leave it alone for tool delivery, steer, and cost. Those do not set the context percentage.

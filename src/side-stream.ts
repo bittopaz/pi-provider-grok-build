@@ -8,13 +8,11 @@ import { grokBuildModelSelection } from "./models.js";
 import { buildGrokBuildPrompt, grokBuildPromptImages, grokBuildReplayBudgetChars } from "./prompt.js";
 import {
 	ABORTED,
-	applyCatalogCost,
-	applyModelCalls,
 	OpenBlocks,
 	promptText,
 	type GrokBuildTurn,
-	type ModelCallTokens,
 } from "./session.js";
+import { applyCatalogCost, applyModelCalls, type ModelCallTokens } from "./usage.js";
 
 // A one-off stream (grokBuildStreamIsSide) cannot share the session's Grok Build agent: it
 // would dispose the warm agent, advertise the session's tools to a caller with no

@@ -23,7 +23,7 @@ vi.mock("@cursor/sdk", () => ({
 import { grokBuildModelFromListItem } from "../src/models.js";
 import { withMutedSdkOutput } from "../src/output.js";
 import { resetGrokBuildSession, setGrokBuildToolSource, streamGrokBuild } from "../src/provider.js";
-import { appendEarlierGrokBuildCalls } from "../src/session.js";
+import { appendEarlierGrokBuildCalls } from "../src/usage.js";
 import { setGrokBuildIsolateHost } from "../src/isolate/index.js";
 import { createInProcessIsolateHost } from "../src/isolate/inprocess.js";
 
