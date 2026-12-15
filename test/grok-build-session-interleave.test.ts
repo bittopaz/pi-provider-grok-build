@@ -52,7 +52,7 @@ describe("a text interleave inside one message", () => {
 		await resetGrokBuildSession();
 	});
 
-	it("rejoins a thinking sentence that a text interleave interrupts", async () => {
+	it("keeps a thinking sentence whole across a text interleave", async () => {
 		setGrokBuildToolSource(() => [{ name: "echo", description: "Echo a label" }]);
 		const send = vi.fn(async (_text: string, options: DeltaOptions) => {
 			const execute = options.local?.customTools?.echo?.execute;
@@ -80,14 +80,13 @@ describe("a text interleave inside one message", () => {
 
 		expect(called.stopReason).toBe("toolUse");
 		expect(called.content).toEqual([
-			{ type: "thinking", thinking: "I need the file. " },
+			{ type: "thinking", thinking: "I need the file. Let me read the first page of the report." },
 			{ type: "text", text: "I am reading the report now." },
-			{ type: "thinking", thinking: "Let me read the first page of the report." },
 			{ type: "toolCall", id: "call-1", name: "echo", arguments: { label: "run" } },
 		]);
 	});
 
-	it("returns a still-held thinking fragment to a message that ends with a stop", async () => {
+	it("ends a stop message with the whole thinking block it streamed", async () => {
 		let calls = 0;
 		const send = vi.fn(async (_text: string, options: DeltaOptions) => {
 			calls += 1;
@@ -113,9 +112,8 @@ describe("a text interleave inside one message", () => {
 
 		expect(first.stopReason).toBe("stop");
 		expect(first.content).toEqual([
-			{ type: "thinking", thinking: "I need the file. " },
+			{ type: "thinking", thinking: "I need the file. Let me read the first" },
 			{ type: "text", text: "I am reading the report now." },
-			{ type: "thinking", thinking: "Let me read the first" },
 		]);
 
 		const second = await streamGrokBuild(model, transcript([
@@ -187,5 +185,30 @@ describe("a text interleave inside one message", () => {
 
 		expect(continued.stopReason).toBe("stop");
 		expect(continued.content).toEqual([{ type: "thinking", thinking: "Let me read the first page of the report." }]);
+	});
+
+	it("keeps interleaved thinking and text in one block each", async () => {
+		const send = vi.fn(async (_text: string, options: DeltaOptions) => {
+			options.onDelta?.({ update: { type: "thinking-delta", text: "Planning the " } });
+			options.onDelta?.({ update: { type: "text-delta", text: "The plan " } });
+			options.onDelta?.({ update: { type: "step-started" } });
+			options.onDelta?.({ update: { type: "thinking-delta", text: "rest of it." } });
+			options.onDelta?.({ update: { type: "text-delta", text: "is set." } });
+			return {
+				wait: async () => ({ status: "finished" as const, result: "" }),
+				cancel: async () => undefined,
+			};
+		});
+		finishedAgent(send);
+
+		const message = await streamGrokBuild(model, transcript([
+			{ role: "user", content: "plan the work", timestamp: 1 },
+		]), { apiKey: "test-key" }).result();
+
+		expect(message.stopReason).toBe("stop");
+		expect(message.content).toEqual([
+			{ type: "thinking", thinking: "Planning the rest of it." },
+			{ type: "text", text: "The plan is set." },
+		]);
 	});
 });

@@ -1980,7 +1980,7 @@ describe("streamGrokBuild", () => {
 		expect(JSON.stringify(stopped.content)).not.toContain("should-not-continue");
 	});
 
-	it("keeps each completed thinking segment as its own block", async () => {
+	it("continues the same thinking block after a completed segment", async () => {
 		const send = vi.fn(async (_text: string, options: {
 			onDelta?: (event: { update: { type: string; text?: string; thinkingDurationMs?: number } }) => void;
 		}) => {
@@ -2000,8 +2000,7 @@ describe("streamGrokBuild", () => {
 
 		expect(message.stopReason).toBe("stop");
 		expect(message.content).toEqual([
-			{ type: "thinking", thinking: "It did not mention Grok Build project rules." },
-			{ type: "thinking", thinking: "The user wants to understand." },
+			{ type: "thinking", thinking: "It did not mention Grok Build project rules.The user wants to understand." },
 			{ type: "text", text: "done" },
 		]);
 	});
@@ -2203,9 +2202,8 @@ describe("streamGrokBuild", () => {
 
 		expect(message.stopReason).toBe("stop");
 		expect(message.content).toEqual([
-			{ type: "text", text: "I will read the files first." },
+			{ type: "text", text: "I will read the files first.The real answer." },
 			{ type: "thinking", thinking: "now the answer" },
-			{ type: "text", text: "The real answer." },
 		]);
 	});
 

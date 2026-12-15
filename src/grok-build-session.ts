@@ -33,6 +33,8 @@ const NO_REPLY_REWRITE = "Grok Build ended its turn without a reply and started 
 
 const TOOL_STORM_REWRITE = "Grok Build ended its turn while a tool was running and started rewriting it; the run was cancelled so the session can retry.";
 
+const VANISHED_STEP = "Grok Build finished a tool call Pi never received; the run was cancelled so the session can retry.";
+
 export type GrokBuildToolSpec = {
 	name: string;
 	description: string;
@@ -113,6 +115,19 @@ const rejectedIds = new Set<string>();
 // delivery of an answered id returns the same error and counts toward no set, so a
 // redelivery after its step ended cannot cut a later step's set.
 const answeredIds = new Set<string>();
+// Call ids the SDK named on tool-call-started, collected for the message the
+// sink serves. Grok Build can finish a step's tool calls without ever running
+// them through this session: execute is never invoked, Pi never sees the calls, and
+// the model keeps going on results Pi never gave it. Such a step is dead from this
+// side, so the first of them closes the message by the rewrite rules instead of leaving
+// the turn on a sink no tool call can ever close.
+const startedCallIds = new Set<string>();
+// Every call id this session has executed, for the life of the agent. A started id
+// missing from this set never reached the executor at all.
+const executedCallIds = new Set<string>();
+// One delivery without a call id disables the vanished-step close for the agent:
+// its tool-call-started frame and its park cannot be correlated.
+let unnamedExecuteSeen = false;
 let stepOpen = false;
 let unwatch: (() => void) | undefined;
 let disposing: Promise<void> | undefined;
@@ -162,14 +177,9 @@ function finishHeldThinking(): void {
 
 function flushHeldThinking(blocks: OpenBlocks): void {
 	const parts = held.thinking;
-	const open = held.thinkingOpen;
 	clearHeldThinking();
-	for (let index = 0; index < parts.length; index++) {
-		const part = parts[index];
-		if (!part) continue;
-		blocks.appendThinking(part);
-		const unfinished = open && index === parts.length - 1;
-		if (!unfinished) blocks.endThinking();
+	for (const part of parts) {
+		if (part) blocks.appendThinking(part);
 	}
 }
 
@@ -404,12 +414,20 @@ function customTools(specs: readonly GrokBuildToolSpec[], signal: AbortSignal | 
 			execute: (args, context) => {
 				const namedId = context.toolCallId ? context.toolCallId : undefined;
 				if (namedId) {
+					// Every delivery that reaches this executor counts as executed,
+					// including a rejection or a late call, so a call the SDK
+					// finishes without ever invoking it stands out.
+					executedCallIds.add(namedId);
 					const existing = parks.get(namedId);
 					if (existing) {
 						void traceGrokBuildTurn("execute", { name: spec.name, late: false });
 						scheduleFlush();
 						return existing.promise;
 					}
+				} else {
+					// A delivery with no call id cannot be correlated with its
+					// tool-call-started frame, so the vanished-call close stands down.
+					unnamedExecuteSeen = true;
 				}
 				let resolveResult: (result: SDKCustomToolResult) => void = () => undefined;
 				let rejectResult: (error: Error) => void = () => undefined;
@@ -732,23 +750,6 @@ function tornTail(text: string): string | undefined {
 	return tail;
 }
 
-// An interleave does not tear a thinking sentence. A text delta that arrives,
-// or a thinking segment that completes, while the last thinking block's tail
-// does not end a sentence moves that fragment into the held buffers and the
-// block keeps everything through its last sentence boundary, so the close
-// events retract the fragment. The next thinking delta in this message
-// reopens it and the sentence continues in one block. This is the same hold
-// a tool-call close makes, moved to the interruption itself.
-function holdTornThinkingTail(current: Sink): void {
-	const last = current.partial.content.at(-1);
-	if (last?.type !== "thinking") return;
-	const tail = tornTail(last.thinking);
-	if (tail === undefined) return;
-	last.thinking = last.thinking.slice(0, last.thinking.length - tail.length);
-	holdThinking(tail);
-	void traceGrokBuildTurn("tail-held", { kind: "thinking", chars: tail.length, at: "interleave" });
-}
-
 // A fragment still held when a message ends without a same-run continuation —
 // a stop, an abort, an error, or a regenerated-answer cut — returns to that
 // message as a closing thinking block, so it never opens a later turn.
@@ -777,20 +778,24 @@ function flushParks(): void {
 	// and this message closes on finished prose. The truncated block rides the
 	// text_end and thinking_end events, so the retraction reaches live
 	// rendering and the stored transcript alike.
-	const last = current.partial.content.at(-1);
-	if (last?.type === "text") {
-		const tail = tornTail(last.text);
-		if (tail !== undefined) {
-			last.text = last.text.slice(0, last.text.length - tail.length);
-			held.text = `${tail}${held.text}`;
-			void traceGrokBuildTurn("tail-held", { kind: "text", chars: tail.length, at: "close" });
-		}
-	} else if (last?.type === "thinking") {
-		const tail = tornTail(last.thinking);
-		if (tail !== undefined) {
-			last.thinking = last.thinking.slice(0, last.thinking.length - tail.length);
-			holdThinking(tail);
-			void traceGrokBuildTurn("tail-held", { kind: "thinking", chars: tail.length, at: "close" });
+	// The close ends finished prose in both blocks: each block whose tail does
+	// not end a sentence gives that tail up into the held buffers, and the next
+	// provider call reopens it.
+	for (const block of current.partial.content) {
+		if (block.type === "text") {
+			const tail = tornTail(block.text);
+			if (tail !== undefined) {
+				block.text = block.text.slice(0, block.text.length - tail.length);
+				held.text = `${tail}${held.text}`;
+				void traceGrokBuildTurn("tail-held", { kind: "text", chars: tail.length, at: "close" });
+			}
+		} else if (block.type === "thinking") {
+			const tail = tornTail(block.thinking);
+			if (tail !== undefined) {
+				block.thinking = block.thinking.slice(0, block.thinking.length - tail.length);
+				holdThinking(tail);
+				void traceGrokBuildTurn("tail-held", { kind: "thinking", chars: tail.length, at: "close" });
+			}
 		}
 	}
 	// The Pi stream closes on toolUse while wait() stays open. The next provider call resolves these parks.
@@ -884,6 +889,7 @@ function withoutEditPath(edit: JsonObject): JsonObject {
 
 function openSink(turn: GrokBuildTurn): Sink {
 	stepOpen = false;
+	startedCallIds.clear();
 	turn.stream.push({ type: "start", partial: turn.partial });
 	const current: Sink = {
 		stream: turn.stream,
@@ -958,7 +964,29 @@ function applyUpdate(update: InteractionUpdate, turn: GrokBuildTurn): void {
 		if (!current || current.closed) return;
 		expectedToolCount = undefined;
 		rejectedIds.clear();
-		if (freshParks().length > 0) flushParks();
+		if (freshParks().length > 0) {
+			flushParks();
+			return;
+		}
+		// Grok Build sends step-completed only after the step's tool calls
+		// finish, so a call whose execute is still in flight holds it back.
+		// A completion alone never cuts: the server can name a call complete
+		// before the executor sees it. With the sink still open and nothing
+		// parked, a call the step started that never reached this executor
+		// means the run finished it without Pi, and no delivery can ever
+		// close the sink, so the turn would ride to its deadline.
+		if (!unnamedExecuteSeen) {
+			const vanished = [...startedCallIds].filter((id) => !executedCallIds.has(id));
+			if (vanished.length > 0) {
+				void traceGrokBuildTurn("vanished-step", { callId: vanished[0] ?? "" });
+				if (current.answerStreamed) cutRegeneratedAnswer(current);
+				else failWithoutReply(current, VANISHED_STEP);
+			}
+		}
+		return;
+	}
+	if (update.type === "tool-call-started") {
+		if (update.callId !== undefined) startedCallIds.add(update.callId);
 		return;
 	}
 	if (update.type === "model-call-completed") {
@@ -982,7 +1010,6 @@ function applyUpdate(update: InteractionUpdate, turn: GrokBuildTurn): void {
 			if (live !== undefined) held.text += update.text;
 			return;
 		}
-		holdTornThinkingTail(current);
 		current.blocks.appendText(update.text);
 		current.sawText = true;
 		current.answerStreamed = true;
@@ -1015,26 +1042,17 @@ function applyUpdate(update: InteractionUpdate, turn: GrokBuildTurn): void {
 			&& freshParks().length === 0
 		) {
 			if (current.sawText) cutRegeneratedAnswer(current);
-			else failRegeneratedWithoutReply(current);
+			else failWithoutReply(current, NO_REPLY_REWRITE);
 			return;
-		}
-		// A fragment held across a text interleave reopens here, so the
-		// interrupted sentence continues inside one block.
-		if (held.thinking.length > 0) {
-			void traceGrokBuildTurn("tail-rejoined", { chars: held.thinking.join("").length });
-			flushHeldThinking(current.blocks);
 		}
 		current.blocks.appendThinking(update.text);
 		return;
 	}
 	if (update.type === "thinking-completed") {
+		// The message's thinking block stays open across segments; a segment
+		// boundary tears nothing.
 		const current = sink;
-		if (!current || current.closed) {
-			if (live !== undefined) finishHeldThinking();
-			return;
-		}
-		holdTornThinkingTail(current);
-		current.blocks.endThinking();
+		if ((!current || current.closed) && live !== undefined) finishHeldThinking();
 		return;
 	}
 	if (update.type === "turn-ended") {
@@ -1155,6 +1173,9 @@ async function dispose(): Promise<void> {
 	expectedToolCount = undefined;
 	rejectedIds.clear();
 	answeredIds.clear();
+	startedCallIds.clear();
+	executedCallIds.clear();
+	unnamedExecuteSeen = false;
 	stepOpen = false;
 	stormedRun = false;
 	splitEdits.clear();
@@ -1250,16 +1271,17 @@ function cutRegeneratedAnswer(current: Sink): void {
 	void dispose();
 }
 
-// The turn ended with no text the session could read, and Grok Build started
-// another step on its own. There is no reply to keep, so the message fails:
-// the session retries instead of waiting on a run that never ends.
-function failRegeneratedWithoutReply(current: Sink): void {
+// No text the session could read, and the run is continuing on its own,
+// either rewriting after a turn end or finishing tool calls Pi never
+// received. There is no reply to keep, so the message fails: the session
+// retries instead of waiting on a run that never ends.
+function failWithoutReply(current: Sink, message: string): void {
 	clearFlushTimer();
 	settleCalls(current.partial.usage, usageModel);
 	returnHeldThinking(current);
 	current.blocks.close();
 	current.partial.stopReason = "error";
-	current.partial.errorMessage = NO_REPLY_REWRITE;
+	current.partial.errorMessage = message;
 	closeSink(current);
 	void traceGrokBuildTurn("regen-cut");
 	void traceGrokBuildTurn("close", { reason: "error" });
@@ -1399,9 +1421,16 @@ function settleCalls(usage: Usage, model: Model<Api> | undefined): number {
 	return usage.cost.total;
 }
 
+// One message keeps at most one thinking block and one text block. Grok
+// Build interleaves thinking and text token runs, and a block per run stored
+// a reply as [thinking, text, thinking, text, ...], which rendered as a
+// collapsed thinking marker between every fragment of the answer. Both
+// blocks stay open for the message's life and grow at their own index; the
+// consumer applies deltas by contentIndex, not by position, so a delta on
+// an earlier block is part of the protocol.
 export class OpenBlocks {
-	private textOpen = false;
-	private thinkingOpen = false;
+	private textIndex: number | undefined;
+	private thinkingIndex: number | undefined;
 
 	constructor(
 		private readonly stream: AssistantMessageEventStream,
@@ -1410,56 +1439,46 @@ export class OpenBlocks {
 
 	appendText(delta: string): void {
 		if (!delta) return;
-		this.closeThinking();
-		if (!this.textOpen) {
+		if (this.textIndex === undefined) {
 			this.partial.content.push({ type: "text", text: "" });
-			this.stream.push({ type: "text_start", contentIndex: this.partial.content.length - 1, partial: this.partial });
-			this.textOpen = true;
+			this.textIndex = this.partial.content.length - 1;
+			this.stream.push({ type: "text_start", contentIndex: this.textIndex, partial: this.partial });
 		}
-		const block = this.partial.content.at(-1);
+		const block = this.partial.content[this.textIndex];
 		if (block?.type !== "text") return;
 		block.text += delta;
-		this.stream.push({ type: "text_delta", contentIndex: this.partial.content.length - 1, delta, partial: this.partial });
+		this.stream.push({ type: "text_delta", contentIndex: this.textIndex, delta, partial: this.partial });
 	}
 
 	appendThinking(delta: string): void {
 		if (!delta) return;
-		this.closeText();
-		if (!this.thinkingOpen) {
+		if (this.thinkingIndex === undefined) {
 			this.partial.content.push({ type: "thinking", thinking: "" });
-			this.stream.push({ type: "thinking_start", contentIndex: this.partial.content.length - 1, partial: this.partial });
-			this.thinkingOpen = true;
+			this.thinkingIndex = this.partial.content.length - 1;
+			this.stream.push({ type: "thinking_start", contentIndex: this.thinkingIndex, partial: this.partial });
 		}
-		const block = this.partial.content.at(-1);
+		const block = this.partial.content[this.thinkingIndex];
 		if (block?.type !== "thinking") return;
 		block.thinking += delta;
-		this.stream.push({ type: "thinking_delta", contentIndex: this.partial.content.length - 1, delta, partial: this.partial });
+		this.stream.push({ type: "thinking_delta", contentIndex: this.thinkingIndex, delta, partial: this.partial });
 	}
 
-	endThinking(): void {
-		this.closeThinking();
-	}
+	// A completed thinking segment ends nothing: the block stays open and the
+	// next thinking delta continues it at the same index.
+	endThinking(): void {}
 
 	close(): void {
-		this.closeText();
-		this.closeThinking();
-	}
-
-	private closeText(): void {
-		if (!this.textOpen) return;
-		this.textOpen = false;
-		const index = this.partial.content.length - 1;
-		const block = this.partial.content[index];
-		if (block?.type !== "text") return;
-		this.stream.push({ type: "text_end", contentIndex: index, content: block.text, partial: this.partial });
-	}
-
-	private closeThinking(): void {
-		if (!this.thinkingOpen) return;
-		this.thinkingOpen = false;
-		const index = this.partial.content.length - 1;
-		const block = this.partial.content[index];
-		if (block?.type !== "thinking") return;
-		this.stream.push({ type: "thinking_end", contentIndex: index, content: block.thinking, partial: this.partial });
+		if (this.thinkingIndex !== undefined) {
+			const block = this.partial.content[this.thinkingIndex];
+			if (block?.type === "thinking") {
+				this.stream.push({ type: "thinking_end", contentIndex: this.thinkingIndex, content: block.thinking, partial: this.partial });
+			}
+		}
+		if (this.textIndex !== undefined) {
+			const block = this.partial.content[this.textIndex];
+			if (block?.type === "text") {
+				this.stream.push({ type: "text_end", contentIndex: this.textIndex, content: block.text, partial: this.partial });
+			}
+		}
 	}
 }
