@@ -1,6 +1,6 @@
 {
   "name": "pi-provider-grok-build",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "Pi provider for Grok Build models: lists them, streams replies, and forwards Pi tools",
   "author": "Xiaoyu Zhong (https://github.com/bittopaz)",
   "license": "MIT",
