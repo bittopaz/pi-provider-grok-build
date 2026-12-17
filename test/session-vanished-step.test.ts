@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { isRetryableAssistantError } from "@earendil-works/pi-ai";
 import { model, transcript } from "./stream-harness.js";
 
 const sdk = vi.hoisted(() => ({
@@ -54,7 +55,7 @@ describe("a tool call the SDK finishes without this session's executor", () => {
 		});
 	}
 
-	it("closes the streamed answer when a step completes over an unexecuted call", async () => {
+	it("fails the turn when a step completes over an unexecuted call, even after streaming text", async () => {
 		const send = vi.fn(async (_text: string, options: DeltaOptions) => {
 			options.onDelta?.({ update: { type: "text-delta", text: "I will check the file." } });
 			options.onDelta?.({ update: { type: "step-started" } });
@@ -74,8 +75,12 @@ describe("a tool call the SDK finishes without this session's executor", () => {
 		]), { apiKey: "test-key" }).result();
 
 		expect(Date.now() - startedAt).toBeLessThan(1_200);
-		expect(message.stopReason).toBe("stop");
-		expect(message.content).toEqual([{ type: "text", text: "I will check the file." }]);
+		// The streamed text is a preamble the vanished call never fulfilled, and
+		// the rewrite that follows can concatenate a second generation onto it,
+		// so the turn fails instead of keeping it as a finished answer.
+		expect(message.stopReason).toBe("error");
+		expect(message.errorMessage).toContain("Pi never received");
+		expect(isRetryableAssistantError(message)).toBe(true);
 	});
 
 	it("fails a turn that streamed no live text when a step completes over an unexecuted call", async () => {
@@ -100,6 +105,7 @@ describe("a tool call the SDK finishes without this session's executor", () => {
 		expect(Date.now() - startedAt).toBeLessThan(1_200);
 		expect(message.stopReason).toBe("error");
 		expect(message.errorMessage).toContain("Pi never received");
+		expect(isRetryableAssistantError(message)).toBe(true);
 	});
 
 	it("does not cut a call whose completion arrives before its execute", async () => {

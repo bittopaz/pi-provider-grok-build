@@ -3,6 +3,7 @@ import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { isRetryableAssistantError } from "@earendil-works/pi-ai";
 import { assistant, model, transcript } from "./stream-harness.js";
 
 const sdk = vi.hoisted(() => ({
@@ -2274,7 +2275,8 @@ describe("streamGrokBuild", () => {
 		expect(settled).toBe("settled");
 		const message = await resumed.result();
 		expect(message.stopReason).toBe("error");
-		expect(message.errorMessage).toBe("Grok Build ended its turn without a reply and started rewriting it; the run was cancelled so the session can retry.");
+		expect(message.errorMessage).toBe("Grok Build server error: the model ended its turn without a reply and started rewriting it; the run was cancelled so the session can retry.");
+		expect(isRetryableAssistantError(message)).toBe(true);
 		expect(message.content).toEqual([{ type: "thinking", thinking: "I malformed the call. Let me retry." }]);
 		await vi.waitFor(() => expect(cancel).toHaveBeenCalledTimes(1));
 	});
@@ -2401,7 +2403,7 @@ describe("streamGrokBuild", () => {
 		expect(sdk.create).toHaveBeenCalledTimes(2);
 		expect(String(freshSend.mock.calls[0]?.[0])).toContain("read the notes");
 		await vi.waitFor(() => expect(stormCancel).toHaveBeenCalledTimes(1));
-		await expect(parked).rejects.toThrow("Grok Build ended its turn while a tool was running and started rewriting it; the run was cancelled so the session can retry.");
+		await expect(parked).rejects.toThrow("Grok Build server error: the model ended its turn while a tool was running and started rewriting it; the run was cancelled so the session can retry.");
 	});
 
 	it("writes a turn trace while PI_GROK_BUILD_TURN_TRACE is set", async () => {

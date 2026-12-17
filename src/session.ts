@@ -30,11 +30,15 @@ import { applyCatalogCost, applyModelCalls, type ModelCallTokens } from "./usage
 
 export const ABORTED = "Grok Build request was aborted.";
 
-const NO_REPLY_REWRITE = "Grok Build ended its turn without a reply and started rewriting it; the run was cancelled so the session can retry.";
+// Each message names the server-side fault, because pi decides whether to
+// retry a failed turn by matching the error text against its retryable
+// provider-error pattern (isRetryableAssistantError in @earendil-works/pi-ai),
+// and a wording that matches nothing leaves the turn failed with no retry.
+const NO_REPLY_REWRITE = "Grok Build server error: the model ended its turn without a reply and started rewriting it; the run was cancelled so the session can retry.";
 
-const TOOL_STORM_REWRITE = "Grok Build ended its turn while a tool was running and started rewriting it; the run was cancelled so the session can retry.";
+const TOOL_STORM_REWRITE = "Grok Build server error: the model ended its turn while a tool was running and started rewriting it; the run was cancelled so the session can retry.";
 
-const VANISHED_STEP = "Grok Build finished a tool call Pi never received; the run was cancelled so the session can retry.";
+const VANISHED_STEP = "Grok Build server error: the model finished a tool call Pi never received; the run was cancelled so the session can retry.";
 
 export type GrokBuildToolSpec = {
 	name: string;
@@ -119,7 +123,7 @@ const answeredIds = new Set<string>();
 // sink serves. Grok Build can finish a step's tool calls without ever running
 // them through this session: execute is never invoked, Pi never sees the calls, and
 // the model keeps going on results Pi never gave it. Such a step is dead from this
-// side, so the first of them closes the message by the rewrite rules instead of leaving
+// side, so the first of them fails the message with a retryable error instead of leaving
 // the turn on a sink no tool call can ever close.
 const startedCallIds = new Set<string>();
 // Every call id this session has executed, for the life of the agent. A started id
@@ -972,8 +976,11 @@ function applyUpdate(update: InteractionUpdate, turn: GrokBuildTurn): void {
 			const vanished = [...startedCallIds].filter((id) => !executedCallIds.has(id));
 			if (vanished.length > 0) {
 				void traceGrokBuildTurn("vanished-step", { callId: vanished[0] ?? "" });
-				if (current.answerStreamed) cutRegeneratedAnswer(current);
-				else failWithoutReply(current, VANISHED_STEP);
+				// The streamed text is a preamble the vanished call never
+				// fulfilled, and the rewrite that follows can concatenate a
+				// second generation onto it, so no answer here is kept: the
+				// turn fails with a retryable error and pi replays it whole.
+				failWithoutReply(current, VANISHED_STEP);
 			}
 		}
 		return;
@@ -1261,10 +1268,11 @@ function cutRegeneratedAnswer(current: Sink): void {
 	void dispose();
 }
 
-// No text the session could read, and the run is continuing on its own,
-// either rewriting after a turn end or finishing tool calls Pi never
-// received. There is no reply to keep, so the message fails: the session
-// retries instead of waiting on a run that never ends.
+// The run is continuing on its own, rewriting after a turn end or
+// finishing tool calls Pi never received. There is no reply to keep —
+// streamed text is a preamble the vanished call never fulfilled — so the
+// message fails and the session retries instead of waiting on a run that
+// never ends.
 function failWithoutReply(current: Sink, message: string): void {
 	clearFlushTimer();
 	settleCalls(current.partial.usage, usageModel);
