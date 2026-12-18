@@ -97,7 +97,6 @@ let sink: Sink | undefined;
 let driveToken = 0;
 let flushTimer: ReturnType<typeof setTimeout> | undefined;
 let stallTimer: ReturnType<typeof setTimeout> | undefined;
-let silenceTimer: ReturnType<typeof setTimeout> | undefined;
 // A run this session cancelled on purpose, keyed weakly by run object. The
 // follow-up steer cancels the active run and keeps the agent, so the agent
 // identity check still passes while that run's late deltas arrive on the
@@ -594,25 +593,18 @@ function settle(park: Park): boolean {
 const FLUSH_QUIET_MS = 100;
 const FLUSH_STALL_MS = 8_000;
 
-// A run can die without reporting a failure: the Grok Build agent child exits or
-// its transport drops mid-stream, `wait()` never settles, and no further
+// A run can die without reporting a failure: the Grok Build agent child exits
+// or its transport drops mid-stream, `wait()` never settles, and no further
 // updates arrive. The open sink then leaves the turn waiting forever, which
-// hung the daily digest for tens of minutes with no sockets and no child
-// process. Pi has no timeout of its own for a custom provider, so this clock
-// fails the turn instead; the wrapper retries it on a fresh run.
-export const RUN_SILENCE_MS = 120_000;
-let runSilenceMs = RUN_SILENCE_MS;
-
-export function setGrokBuildRunSilenceMs(ms: number): void {
-	runSilenceMs = ms;
-}
-
-// The silence clock restarts on every update, so a run that only trickles,
-// or a turn wedged before its sink opens, never trips it: one session hung
-// 82 minutes on such a run while pi waited the whole time. This deadline
-// arms once per provider turn and the first close of its sink disarms it,
-// so a turn that never completes fails with a retryable error inside the
-// bound instead of waiting forever.
+// hung the daily digest for tens of minutes. A dead child is the isolate
+// supervisor's job, which fails the turn in seconds, and a live run can spend
+// minutes before its next update — a long prefill or a long thinking pass
+// streams nothing, and measured first-update gaps reach 100s — so update
+// silence alone never fails a turn. This deadline is the only clock: it arms
+// once per provider turn and the first close of its sink disarms it, and it
+// does not restart, so a turn whose run never completes, silent or trickling
+// (one session hung 82 minutes on a trickling run), fails with a retryable
+// error inside the bound instead of waiting forever.
 export const TURN_DEADLINE_MS = 600_000;
 let turnDeadlineMs = TURN_DEADLINE_MS;
 let turnDeadlineTimer: ReturnType<typeof setTimeout> | undefined;
@@ -636,20 +628,6 @@ function endGrokBuildTurnDeadline(): void {
 	if (turnDeadlineTimer === undefined) return;
 	clearTimeout(turnDeadlineTimer);
 	turnDeadlineTimer = undefined;
-}
-
-// Every update proves the run is alive and restarts the silence clock. The
-// timer only fires while a sink stays open, so a turn parked on its tools,
-// where the sink is closed, is never cut by it.
-function armSilence(): void {
-	if (silenceTimer !== undefined) clearTimeout(silenceTimer);
-	silenceTimer = setTimeout(() => {
-		silenceTimer = undefined;
-		const current = sink;
-		if (!current || current.closed) return;
-		finishError(current, `Grok Build run timed out: no updates for ${Math.round(runSilenceMs / 1000)}s. The run was killed and the agent disposed.`);
-		void dispose();
-	}, runSilenceMs);
 }
 
 function freshParks(): Park[] {
@@ -906,16 +884,11 @@ function openSink(turn: GrokBuildTurn): Sink {
 		held.text = "";
 	}
 	scheduleFlush();
-	armSilence();
 	return current;
 }
 
 function closeSink(current: Sink): void {
 	endGrokBuildTurnDeadline();
-	if (silenceTimer !== undefined) {
-		clearTimeout(silenceTimer);
-		silenceTimer = undefined;
-	}
 	current.closed = true;
 	if (sink === current) sink = undefined;
 }
@@ -936,9 +909,6 @@ function watch(signal: AbortSignal | undefined): void {
 }
 
 function applyUpdate(update: InteractionUpdate, turn: GrokBuildTurn): void {
-	// Any update proves the run is alive and restarts the silence clock.
-	const open = sink;
-	if (open && !open.closed) armSilence();
 	void traceGrokBuildTurn(DELTA_TYPES.has(update.type) ? "delta" : "update", {
 		type: update.type,
 		...(update.type === "tool-requests-listed" ? { callCount: update.callCount } : {}),

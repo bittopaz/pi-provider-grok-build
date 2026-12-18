@@ -2,7 +2,7 @@ import { existsSync } from "node:fs";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { isRetryableAssistantError } from "@earendil-works/pi-ai";
 import { assistant, model, transcript } from "./stream-harness.js";
 
@@ -25,7 +25,7 @@ vi.mock("@cursor/sdk", () => ({
 }));
 
 import { grokBuildReplayBudgetChars } from "../src/prompt.js";
-import { RUN_SILENCE_MS, setGrokBuildRunSilenceMs } from "../src/session.js";
+import { TURN_DEADLINE_MS, setGrokBuildTurnDeadlineMs } from "../src/session.js";
 import { resetGrokBuildSession, setGrokBuildToolSource, streamGrokBuild } from "../src/provider.js";
 import { setGrokBuildIsolateHost } from "../src/isolate/index.js";
 import { createInProcessIsolateHost } from "../src/isolate/inprocess.js";
@@ -38,6 +38,12 @@ describe("streamGrokBuild", () => {
 		sdk.storeDirs.length = 0;
 		setGrokBuildToolSource(() => []);
 		await resetGrokBuildSession();
+	});
+
+	// A timed-out fake-timer test never runs its finally block, and the fake
+	// clock left behind fails every later test in this file.
+	afterEach(() => {
+		vi.useRealTimers();
 	});
 
 	function finishedAgent(send: ReturnType<typeof vi.fn>) {
@@ -370,8 +376,8 @@ describe("streamGrokBuild", () => {
 		await expect(toolResult).resolves.toBe("notes body");
 	});
 
-	it("fails a turn whose run goes silent mid-reply", async () => {
-		setGrokBuildRunSilenceMs(250);
+	it("fails a silent run at the turn deadline", async () => {
+		setGrokBuildTurnDeadlineMs(250);
 		try {
 			setGrokBuildToolSource(() => [{
 				name: "read",
@@ -427,49 +433,50 @@ describe("streamGrokBuild", () => {
 			expect(settled).toBe("settled");
 			const answered = await resumed.result();
 			expect(answered.stopReason).toBe("error");
-			expect(answered.errorMessage).toContain("timed out");
+			expect(answered.errorMessage).toContain("turn timed out");
+			expect(isRetryableAssistantError(answered)).toBe(true);
 		} finally {
-			setGrokBuildRunSilenceMs(RUN_SILENCE_MS);
+			setGrokBuildTurnDeadlineMs(TURN_DEADLINE_MS);
 		}
 	});
 
-		it("keeps a run that stays quiet for two minutes and then answers", async () => {
-		vi.useFakeTimers();
-		try {
-			let speak: ((update: { type: string; text?: string }) => void) | undefined;
-			let finish: ((result: { status: "finished"; result: string }) => void) | undefined;
-			const send = vi.fn(async (_text: string, options: {
-				onDelta?: (event: { update: { type: string; text?: string } }) => void;
-			}) => {
-				speak = (update) => options.onDelta?.({ update });
-				return {
-					wait: () => new Promise<{ status: "finished"; result: string }>((resolve) => {
-						finish = resolve;
-					}),
-					cancel: async () => undefined,
-				};
-			});
-			finishedAgent(send);
+	it("keeps a run that stays quiet for two minutes and then answers", async () => {
+	vi.useFakeTimers();
+	try {
+		let speak: ((update: { type: string; text?: string }) => void) | undefined;
+		let finish: ((result: { status: "finished"; result: string }) => void) | undefined;
+		const send = vi.fn(async (_text: string, options: {
+			onDelta?: (event: { update: { type: string; text?: string } }) => void;
+		}) => {
+			speak = (update) => options.onDelta?.({ update });
+			return {
+				wait: () => new Promise<{ status: "finished"; result: string }>((resolve) => {
+					finish = resolve;
+				}),
+				cancel: async () => undefined,
+			};
+		});
+		finishedAgent(send);
 
-			const asked = streamGrokBuild(model, transcript([
-				{ role: "user", content: "answer slowly", timestamp: 1 },
-			]), { apiKey: "test-key" });
-			for (let round = 0; round < 5; round += 1) await vi.advanceTimersByTimeAsync(0);
-			// A live model call can spend minutes before its first update: a long
-			// prefill or a long thinking pass streams nothing. Two minutes of
-			// silence must not fail the turn.
-			await vi.advanceTimersByTimeAsync(130_000);
-			speak?.({ type: "text-delta", text: "better late than never" });
-			finish?.({ status: "finished", result: "done" });
-			const answered = await asked.result();
-			expect(answered.stopReason).toBe("stop");
-			expect(answered.content).toEqual([{ type: "text", text: "better late than never" }]);
-		} finally {
-			vi.useRealTimers();
-		}
-	});
+		const asked = streamGrokBuild(model, transcript([
+			{ role: "user", content: "answer slowly", timestamp: 1 },
+		]), { apiKey: "test-key" });
+		for (let round = 0; round < 5; round += 1) await vi.advanceTimersByTimeAsync(0);
+		// A live model call can spend minutes before its first update: a long
+		// prefill or a long thinking pass streams nothing. Two minutes of
+		// silence must not fail the turn.
+		await vi.advanceTimersByTimeAsync(130_000);
+		speak?.({ type: "text-delta", text: "better late than never" });
+		finish?.({ status: "finished", result: "done" });
+		const answered = await asked.result();
+		expect(answered.stopReason).toBe("stop");
+		expect(answered.content).toEqual([{ type: "text", text: "better late than never" }]);
+	} finally {
+		vi.useRealTimers();
+	}
+	}, 10_000);
 
-it("replays on a fresh agent instead of resuming a disposed agent's parked call", async () => {
+	it("replays on a fresh agent instead of resuming a disposed agent's parked call", async () => {
 		setGrokBuildToolSource(() => [{
 			name: "read",
 			description: "Read file contents",

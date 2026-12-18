@@ -54,7 +54,7 @@ A run the session cancels on purpose — the follow-up steer cancels the active 
 
 A `turn-ended` that arrives while the message is closed and a delivered tool is still running is the same rewrite arriving between messages: Grok Build ended the turn and continued the run on its own, and the restart streams a second generation beside the resumed call, with no update naming its generation. The next provider call does not resume that run. It rejects the parked calls, disposes the agent, and sends the transcript again on a fresh run, so the two generations cannot merge into one message.
 
-Every provider turn arms `TURN_DEADLINE_MS` (ten minutes) at its start, and the first close of its sink disarms it. The silence clock restarts on every update, so a run that only trickles, or a turn wedged before its sink opens, never trips it; the deadline does not restart, and a turn whose run never completes fails with a retryable error and the agent is disposed, so the session retries on a fresh agent.
+Every provider turn arms `TURN_DEADLINE_MS` (ten minutes) at its start, and the first close of its sink disarms it. The deadline does not restart, and a turn whose run never completes fails with a retryable error and the agent is disposed, so the session retries on a fresh agent. No clock fails a turn on update silence alone: a live run can spend minutes before its next update, and a dead child is the isolate supervisor's, which fails the turn in seconds.
 
 ## One-off streams
 

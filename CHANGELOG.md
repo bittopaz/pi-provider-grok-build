@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- Fixed a turn failing with `Grok Build run timed out: no updates for 120s` while the model was still working. A live run can spend minutes between updates — a long prefill or a long thinking pass streams nothing — and the silence clock killed it mid-flight and replayed the whole turn. The isolate supervisor already fails a dead agent in seconds and the ten-minute turn deadline bounds a run that never completes, so the silence clock is gone and a quiet run now rides the deadline.
+
 ## [0.1.2] - 2026-12-17
 
 ### Added
