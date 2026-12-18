@@ -92,7 +92,7 @@ export function grokBuildPendingUserText(messages: readonly Message[]): string {
 	return parts.join("\n\n");
 }
 
-const REPLAY_CHARS_PER_TOKEN = 2;
+export const REPLAY_CHARS_PER_TOKEN = 2;
 
 export function grokBuildReplayBudgetChars(contextWindow: number, maxOutputTokens: number): number {
 	if (contextWindow <= 0) return Number.POSITIVE_INFINITY;

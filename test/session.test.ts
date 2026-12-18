@@ -25,7 +25,7 @@ vi.mock("@cursor/sdk", () => ({
 }));
 
 import { grokBuildReplayBudgetChars } from "../src/prompt.js";
-import { TURN_DEADLINE_MS, setGrokBuildTurnDeadlineMs } from "../src/session.js";
+import { grokBuildPrefillAllowanceMs, PREFILL_MS_PER_TOKEN, TURN_DEADLINE_MS, setGrokBuildTurnDeadlineMs } from "../src/session.js";
 import { resetGrokBuildSession, setGrokBuildToolSource, streamGrokBuild } from "../src/provider.js";
 import { setGrokBuildIsolateHost } from "../src/isolate/index.js";
 import { createInProcessIsolateHost } from "../src/isolate/inprocess.js";
@@ -474,6 +474,280 @@ describe("streamGrokBuild", () => {
 	} finally {
 		vi.useRealTimers();
 	}
+	}, 10_000);
+
+
+	it("keeps a near-window first send quiet past the base deadline and then answers", async () => {
+		vi.useFakeTimers();
+		try {
+			setGrokBuildTurnDeadlineMs(1_000);
+			let sendRan: (() => void) | undefined;
+			const sendStarted = new Promise<void>((resolve) => {
+				sendRan = resolve;
+			});
+			let speak: ((update: { type: string; text?: string }) => void) | undefined;
+			let finish: ((result: { status: "finished"; result: string }) => void) | undefined;
+			const send = vi.fn(async (_text: string, options: {
+				onDelta?: (event: { update: { type: string; text?: string } }) => void;
+			}) => {
+				sendRan?.();
+				speak = (update) => options.onDelta?.({ update });
+				return {
+					wait: () => new Promise<{ status: "finished"; result: string }>((resolve) => {
+						finish = resolve;
+					}),
+					cancel: async () => undefined,
+				};
+			});
+			finishedAgent(send);
+
+			const asked = streamGrokBuild(model, transcript([
+				{ role: "user", content: `count the errors\n${"log line\n".repeat(25_000)}`, timestamp: 1 },
+			]), { apiKey: "test-key" });
+			// The send setup awaits real work before the run exists, so wait for
+			// the send itself rather than a fixed number of timer flushes.
+			await sendStarted;
+			for (let round = 0; round < 5; round += 1) await vi.advanceTimersByTimeAsync(0);
+			// A first send's prefill streams nothing, and this prompt sits near
+			// the context window, so its prefill allowance carries the turn past
+			// the base deadline while the run is alive.
+			await vi.advanceTimersByTimeAsync(2_000);
+			speak?.({ type: "text-delta", text: "finally answering" });
+			finish?.({ status: "finished", result: "done" });
+			const answered = await asked.result();
+			expect(answered.stopReason).toBe("stop");
+			expect(answered.content).toEqual([{ type: "text", text: "finally answering" }]);
+		} finally {
+			setGrokBuildTurnDeadlineMs(TURN_DEADLINE_MS);
+			vi.useRealTimers();
+		}
+	}, 10_000);
+
+	it("fails a near-window first send at the extended deadline", async () => {
+		vi.useFakeTimers();
+		try {
+			setGrokBuildTurnDeadlineMs(1_000);
+			let sendRan: (() => void) | undefined;
+			const sendStarted = new Promise<void>((resolve) => {
+				sendRan = resolve;
+			});
+			const send = vi.fn(async (_text: string, _options: unknown) => {
+				sendRan?.();
+				return {
+					wait: () => new Promise<never>(() => undefined),
+					cancel: async () => undefined,
+				};
+			});
+			finishedAgent(send);
+
+			const asked = streamGrokBuild(model, transcript([
+				{ role: "user", content: `count the errors\n${"log line\n".repeat(25_000)}`, timestamp: 1 },
+			]), { apiKey: "test-key" });
+			await sendStarted;
+			for (let round = 0; round < 5; round += 1) await vi.advanceTimersByTimeAsync(0);
+			// Past the base deadline the run still rides its prefill allowance,
+			// and past the allowance the turn fails inside the bound.
+			await vi.advanceTimersByTimeAsync(2_000);
+			await vi.advanceTimersByTimeAsync(600_000);
+			const answered = await asked.result();
+			expect(answered.stopReason).toBe("error");
+			expect(answered.errorMessage).toContain("turn timed out");
+			const seconds = Number(/no completion for (\d+)s/.exec(answered.errorMessage ?? "")?.[1] ?? 0);
+			expect(seconds).toBeGreaterThan(200);
+			expect(isRetryableAssistantError(answered)).toBe(true);
+		} finally {
+			setGrokBuildTurnDeadlineMs(TURN_DEADLINE_MS);
+			vi.useRealTimers();
+		}
+	}, 10_000);
+
+	it("fails a turn at the deadline after the clock fired before its sink opened", async () => {
+		vi.useFakeTimers();
+		try {
+			setGrokBuildTurnDeadlineMs(1_000);
+			let releaseCreate: (() => void) | undefined;
+			const created = new Promise<void>((resolve) => {
+				releaseCreate = resolve;
+			});
+			sdk.create.mockImplementation(async () => {
+				await created;
+				return {
+					send: async () => ({
+						wait: () => new Promise<never>(() => undefined),
+						cancel: async () => undefined,
+					}),
+					getUsage: async () => ({ usage: { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, totalTokens: 0 }, runs: [] }),
+					[Symbol.asyncDispose]: async () => undefined,
+				};
+			});
+
+			const asked = streamGrokBuild(model, transcript([
+				{ role: "user", content: "slow to start", timestamp: 1 },
+			]), { apiKey: "test-key" });
+			for (let round = 0; round < 5; round += 1) await vi.advanceTimersByTimeAsync(0);
+			// The clock fires while the send setup still awaits its agent: no
+			// sink is open yet, so the clock re-arms instead of disarming.
+			await vi.advanceTimersByTimeAsync(1_500);
+			releaseCreate?.();
+			for (let round = 0; round < 5; round += 1) await vi.advanceTimersByTimeAsync(0);
+			// The run never completes, and the re-armed clock still bounds it.
+			await vi.advanceTimersByTimeAsync(600_000);
+			const answered = await asked.result();
+			expect(answered.stopReason).toBe("error");
+			expect(answered.errorMessage).toContain("turn timed out");
+			expect(isRetryableAssistantError(answered)).toBe(true);
+		} finally {
+			setGrokBuildTurnDeadlineMs(TURN_DEADLINE_MS);
+			vi.useRealTimers();
+		}
+	}, 10_000);
+
+	it("caps the prefill allowance at the context window", () => {
+		// A prompt past the window errors or hangs, so its allowance stops at the
+		// window instead of growing with the prompt.
+		expect(grokBuildPrefillAllowanceMs(400_000, 128_000)).toBe(128_000 * PREFILL_MS_PER_TOKEN);
+		expect(grokBuildPrefillAllowanceMs(2_000, 128_000)).toBe(1_000 * PREFILL_MS_PER_TOKEN);
+		expect(grokBuildPrefillAllowanceMs(0, 128_000)).toBe(0);
+		expect(grokBuildPrefillAllowanceMs(1_000, 0)).toBe(0);
+	});
+
+	it("earns only the new user text's allowance on a continuation", async () => {
+		vi.useFakeTimers();
+		try {
+			setGrokBuildTurnDeadlineMs(1_000);
+			const waits: Array<() => void> = [];
+			let sendRan: (() => void) | undefined;
+			const sendStarted = new Promise<void>((resolve) => {
+				sendRan = resolve;
+			});
+			let speak: ((update: { type: string; text?: string }) => void) | undefined;
+			const send = vi.fn(async (_text: string, options: {
+				onDelta?: (event: { update: { type: string; text?: string } }) => void;
+			}) => {
+				sendRan?.();
+				speak = (update) => options.onDelta?.({ update });
+				return {
+					wait: () => new Promise<{ status: "finished"; result: string }>((resolve) => {
+						waits.push(() => resolve({ status: "finished", result: "done" }));
+					}),
+					cancel: async () => undefined,
+				};
+			});
+			finishedAgent(send);
+
+			const first = streamGrokBuild(model, transcript([
+				{ role: "user", content: `count the errors\n${"log line\n".repeat(25_000)}`, timestamp: 1 },
+			]), { apiKey: "test-key" });
+			await sendStarted;
+			for (let round = 0; round < 5; round += 1) await vi.advanceTimersByTimeAsync(0);
+			speak?.({ type: "text-delta", text: "counted" });
+			waits[0]?.();
+			const firstAnswer = await first.result();
+			expect(firstAnswer.stopReason).toBe("stop");
+
+			// The follow-up sends only its own text onto the cached prefix, so its
+			// deadline stays at the base bound, not the transcript's allowance.
+			const second = streamGrokBuild(model, transcript([
+				{ role: "user", content: `count the errors\n${"log line\n".repeat(25_000)}`, timestamp: 1 },
+				assistant("counted"),
+				{ role: "user", content: "follow up", timestamp: 2 },
+			]), { apiKey: "test-key" });
+			for (let round = 0; round < 5; round += 1) await vi.advanceTimersByTimeAsync(0);
+			expect(sdk.create).toHaveBeenCalledTimes(1);
+			await vi.advanceTimersByTimeAsync(2_000);
+			const answered = await second.result();
+			expect(answered.stopReason).toBe("error");
+			const seconds = Number(/no completion for (\d+)s/.exec(answered.errorMessage ?? "")?.[1] ?? 0);
+			expect(seconds).toBe(1);
+			expect(isRetryableAssistantError(answered)).toBe(true);
+		} finally {
+			setGrokBuildTurnDeadlineMs(TURN_DEADLINE_MS);
+			vi.useRealTimers();
+		}
+	}, 10_000);
+
+
+	it("extends the deadline for a steered follow-up that prefills silently", async () => {
+		vi.useFakeTimers();
+		try {
+			setGrokBuildTurnDeadlineMs(1_000);
+			setGrokBuildToolSource(() => [{ name: "read", description: "Read file contents" }]);
+			let steerRan: (() => void) | undefined;
+			const steerStarted = new Promise<void>((resolve) => {
+				steerRan = resolve;
+			});
+			const steer = vi.fn(async () => {
+				steerRan?.();
+				return "complete_delivered" as const;
+			});
+			let sendRan: (() => void) | undefined;
+			const sendStarted = new Promise<void>((resolve) => {
+				sendRan = resolve;
+			});
+			const send = vi.fn(async (_text: string, options: {
+				local?: { customTools?: { read?: { execute: (args: { path: string }, context: { toolCallId: string }) => Promise<unknown> } } };
+			}) => {
+				sendRan?.();
+				const execute = options.local?.customTools?.read?.execute;
+				if (!execute) throw new Error("expected a read custom tool");
+				execute({ path: "README.org" }, { toolCallId: "call-steer" });
+				return {
+					wait: () => new Promise<never>(() => undefined),
+					cancel: async () => undefined,
+					steer,
+				};
+			});
+			finishedAgent(send);
+
+			const called = streamGrokBuild(model, transcript([
+				{ role: "user", content: "read the notes", timestamp: 1 },
+			]), { apiKey: "test-key" });
+			await sendStarted;
+			for (let round = 0; round < 5; round += 1) await vi.advanceTimersByTimeAsync(0);
+			await vi.advanceTimersByTimeAsync(200);
+			const first = await called.result();
+			expect(first.stopReason).toBe("toolUse");
+
+			const steered = streamGrokBuild(model, transcript([
+				{ role: "user", content: "read the notes", timestamp: 1 },
+				{
+					role: "assistant",
+					content: [{ type: "toolCall", id: "call-steer", name: "read", arguments: { path: "README.org" } }],
+					api: "grok-build-sdk",
+					provider: "grok-build",
+					model: model.id,
+					usage: first.usage,
+					stopReason: "toolUse",
+					timestamp: 2,
+				},
+				{
+					role: "toolResult",
+					toolCallId: "call-steer",
+					toolName: "read",
+					content: [{ type: "text", text: "notes body" }],
+					isError: false,
+					timestamp: 3,
+				},
+				{ role: "user", content: `more logs\n${"log line\n".repeat(25_000)}`, timestamp: 4 },
+			]), { apiKey: "test-key" });
+			await steerStarted;
+			for (let round = 0; round < 5; round += 1) await vi.advanceTimersByTimeAsync(0);
+			expect(steer).toHaveBeenCalledTimes(1);
+			// The steered text prefills silently on the kept run, so it earns the
+			// same allowance a send earns: past the base bound the turn lives...
+			await vi.advanceTimersByTimeAsync(2_000);
+			// ...and past the allowance it fails inside the bound.
+			await vi.advanceTimersByTimeAsync(600_000);
+			const answered = await steered.result();
+			expect(answered.stopReason).toBe("error");
+			expect(answered.errorMessage).toContain("turn timed out");
+			const seconds = Number(/no completion for (\d+)s/.exec(answered.errorMessage ?? "")?.[1] ?? 0);
+			expect(seconds).toBeGreaterThan(200);
+			expect(isRetryableAssistantError(answered)).toBe(true);
+		} finally {
+				setGrokBuildTurnDeadlineMs(TURN_DEADLINE_MS);
+				vi.useRealTimers();
+			}
 	}, 10_000);
 
 	it("replays on a fresh agent instead of resuming a disposed agent's parked call", async () => {

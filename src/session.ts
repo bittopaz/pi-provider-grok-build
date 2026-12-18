@@ -25,7 +25,7 @@ import { logGrokBuildToolArgs } from "./tool-args-debug.js";
 import { traceGrokBuildTurn } from "./turn-trace.js";
 import { grokBuildToolResultText } from "./tool-result.js";
 import { grokBuildIsolateHost, type GrokBuildIsolate, type GrokBuildIsolateRun, type IsolateTool } from "./isolate/index.js";
-import { buildGrokBuildPrompt, grokBuildMessageMark, grokBuildPendingUserText, grokBuildPromptImages, grokBuildReplayBudgetChars } from "./prompt.js";
+import { buildGrokBuildPrompt, grokBuildMessageMark, grokBuildPendingUserText, grokBuildPromptImages, grokBuildReplayBudgetChars, REPLAY_CHARS_PER_TOKEN } from "./prompt.js";
 import { applyCatalogCost, applyModelCalls, type ModelCallTokens } from "./usage.js";
 
 export const ABORTED = "Grok Build request was aborted.";
@@ -268,6 +268,9 @@ export async function runGrokBuildTurn(turn: GrokBuildTurn): Promise<void> {
 			const steered = images.length === 0 ? await planSteer(run, steer) : followUpSteer;
 			void traceGrokBuildTurn("steer", { kind: steered.kind });
 			if (steered.kind === "keep") {
+				// The steered text prefills silently on the run that took it, so
+				// it earns the same prefill allowance a send earns.
+				extendGrokBuildTurnDeadline(grokBuildPrefillAllowanceMs(steer.length, turn.model.contextWindow));
 				await resumeParked(turn);
 				if (run) startDrive(run, driveToken, turn);
 				return;
@@ -275,6 +278,7 @@ export async function runGrokBuildTurn(turn: GrokBuildTurn): Promise<void> {
 			if (steered.kind === "switch") {
 				held.text = "";
 				clearHeldThinking();
+				extendGrokBuildTurnDeadline(grokBuildPrefillAllowanceMs(steer.length, turn.model.contextWindow));
 				if (live) live.run = steered.run;
 				await resumeParked(turn);
 				startDrive(steered.run, driveToken, turn);
@@ -326,6 +330,12 @@ export async function runGrokBuildTurn(turn: GrokBuildTurn): Promise<void> {
 
 		const replaced = await turn.options?.onPayload?.({ text: prompt }, turn.model);
 		const text = promptText(replaced, prompt);
+		// The prefill of the text this turn sends is silent, and a first send
+		// near the context window can outlast the base deadline while its run
+		// is alive, so the armed deadline takes the prefill allowance the text
+		// earns. A continuation sends only the new user text onto a cached
+		// prefix, so its allowance is that text alone.
+		extendGrokBuildTurnDeadline(grokBuildPrefillAllowanceMs(text.length, turn.model.contextWindow));
 		const imageSource = continuation ? pending.filter((message) => message.role === "user") : turn.messages;
 		const images = grokBuildPromptImages(imageSource);
 		const message: string | SDKUserMessage = images.length > 0 ? { text, images } : text;
@@ -604,24 +614,62 @@ const FLUSH_STALL_MS = 8_000;
 // once per provider turn and the first close of its sink disarms it, and it
 // does not restart, so a turn whose run never completes, silent or trickling
 // (one session hung 82 minutes on a trickling run), fails with a retryable
-// error inside the bound instead of waiting forever.
+// error inside the bound instead of waiting forever. A first send's prefill
+// is silent for its whole length, and a prompt near the context window can
+// outlast the base bound while its run is alive — a ~690k-token prefill
+// stayed silent past ten minutes, and failing it made Pi retry the entire
+// prefill on a fresh agent. The text a turn sends or steers into its run
+// therefore extends the armed deadline once, by a prefill allowance estimated
+// from its character count with the same conservative chars-per-token the
+// replay budget uses, capped at the context window: a prompt past the window
+// errors or hangs, and the allowance must not grow with it.
 export const TURN_DEADLINE_MS = 600_000;
+export const PREFILL_MS_PER_TOKEN = 2;
 let turnDeadlineMs = TURN_DEADLINE_MS;
 let turnDeadlineTimer: ReturnType<typeof setTimeout> | undefined;
+let turnDeadlineBoundMs = 0;
 
 export function setGrokBuildTurnDeadlineMs(ms: number): void {
 	turnDeadlineMs = ms;
 }
 
+export function grokBuildPrefillAllowanceMs(promptChars: number, contextWindow: number): number {
+	if (promptChars <= 0 || contextWindow <= 0) return 0;
+	const estimatedTokens = Math.min(Math.ceil(promptChars / REPLAY_CHARS_PER_TOKEN), contextWindow);
+	return estimatedTokens * PREFILL_MS_PER_TOKEN;
+}
+
+function fireGrokBuildTurnDeadline(): void {
+	turnDeadlineTimer = undefined;
+	const current = sink;
+	// The clock can fire before this turn's sink opens, while the send setup
+	// still awaits: returning there would leave the turn with no clock at all,
+	// so the clock re-arms and the turn stays bounded. A closed sink disarmed
+	// the clock already, so this arm only covers the not-yet-open window.
+	if (!current || current.closed) {
+		if (!current) turnDeadlineTimer = setTimeout(fireGrokBuildTurnDeadline, turnDeadlineBoundMs);
+		return;
+	}
+	finishError(current, `Grok Build turn timed out: no completion for ${Math.round(turnDeadlineBoundMs / 1000)}s. The turn was failed and the agent disposed.`);
+	void dispose();
+}
+
 export function armGrokBuildTurnDeadline(): void {
 	if (turnDeadlineTimer !== undefined) clearTimeout(turnDeadlineTimer);
-	turnDeadlineTimer = setTimeout(() => {
-		turnDeadlineTimer = undefined;
-		const current = sink;
-		if (!current || current.closed) return;
-		finishError(current, `Grok Build turn timed out: no completion for ${Math.round(turnDeadlineMs / 1000)}s. The turn was failed and the agent disposed.`);
-		void dispose();
-	}, turnDeadlineMs);
+	turnDeadlineBoundMs = turnDeadlineMs;
+	turnDeadlineTimer = setTimeout(fireGrokBuildTurnDeadline, turnDeadlineMs);
+}
+
+// The prefill allowance re-arms the clock with the whole bound, once, before
+// the run's first update. Splitting the difference against the wall clock
+// would let a laptop sleep or a clock step between the arm and the send eat
+// the budget and fail the turn on wake, and the timer clock does not tick
+// while the machine sleeps, so the bound counts from here.
+export function extendGrokBuildTurnDeadline(extraMs: number): void {
+	if (extraMs <= 0 || turnDeadlineTimer === undefined) return;
+	turnDeadlineBoundMs += extraMs;
+	clearTimeout(turnDeadlineTimer);
+	turnDeadlineTimer = setTimeout(fireGrokBuildTurnDeadline, turnDeadlineBoundMs);
 }
 
 function endGrokBuildTurnDeadline(): void {
@@ -1179,6 +1227,9 @@ async function failAborted(turn: GrokBuildTurn): Promise<void> {
 		finishAborted(current);
 		return;
 	}
+	// The turn ends without a sink, so nothing disarms the clock: end it here
+	// or it re-arms forever on a turn that is already over.
+	endGrokBuildTurnDeadline();
 	if (!turn.partial.stopReason || turn.partial.stopReason === "stop") {
 		turn.partial.stopReason = "aborted";
 		turn.partial.errorMessage = ABORTED;
@@ -1193,6 +1244,9 @@ function fail(turn: GrokBuildTurn, message: string): void {
 		finishError(current, message);
 		return;
 	}
+	// The turn ends without a sink, so nothing disarms the clock: end it here
+	// or it re-arms forever on a turn that is already over.
+	endGrokBuildTurnDeadline();
 	turn.partial.stopReason = "error";
 	turn.partial.errorMessage = message;
 	void traceGrokBuildTurn("close", { reason: "error" });

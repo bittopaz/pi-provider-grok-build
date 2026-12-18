@@ -4,6 +4,8 @@
 
 ### Fixed
 
+- Fixed a turn failing with `Grok Build turn timed out: no completion for 600s` while the model was still prefilling a first send near the context window. A ~690k-token prompt spends its whole prefill silent — a 300k-token prefill measured 118s with no update — and the ten-minute deadline killed the live run, then the retry re-prefilled the same prompt and burned its cost again. The deadline now grows once by a prefill allowance scaled to the text a turn sends or steers into its run, so a near-window prefill completes instead of failing and retrying.
+
 - Fixed a turn failing with `Grok Build run timed out: no updates for 120s` while the model was still working. A live run can spend minutes between updates — a long prefill or a long thinking pass streams nothing — and the silence clock killed it mid-flight and replayed the whole turn. The isolate supervisor already fails a dead agent in seconds and the ten-minute turn deadline bounds a run that never completes, so the silence clock is gone and a quiet run now rides the deadline.
 
 ## [0.1.2] - 2026-12-17
