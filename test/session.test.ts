@@ -433,7 +433,43 @@ describe("streamGrokBuild", () => {
 		}
 	});
 
-	it("replays on a fresh agent instead of resuming a disposed agent's parked call", async () => {
+		it("keeps a run that stays quiet for two minutes and then answers", async () => {
+		vi.useFakeTimers();
+		try {
+			let speak: ((update: { type: string; text?: string }) => void) | undefined;
+			let finish: ((result: { status: "finished"; result: string }) => void) | undefined;
+			const send = vi.fn(async (_text: string, options: {
+				onDelta?: (event: { update: { type: string; text?: string } }) => void;
+			}) => {
+				speak = (update) => options.onDelta?.({ update });
+				return {
+					wait: () => new Promise<{ status: "finished"; result: string }>((resolve) => {
+						finish = resolve;
+					}),
+					cancel: async () => undefined,
+				};
+			});
+			finishedAgent(send);
+
+			const asked = streamGrokBuild(model, transcript([
+				{ role: "user", content: "answer slowly", timestamp: 1 },
+			]), { apiKey: "test-key" });
+			for (let round = 0; round < 5; round += 1) await vi.advanceTimersByTimeAsync(0);
+			// A live model call can spend minutes before its first update: a long
+			// prefill or a long thinking pass streams nothing. Two minutes of
+			// silence must not fail the turn.
+			await vi.advanceTimersByTimeAsync(130_000);
+			speak?.({ type: "text-delta", text: "better late than never" });
+			finish?.({ status: "finished", result: "done" });
+			const answered = await asked.result();
+			expect(answered.stopReason).toBe("stop");
+			expect(answered.content).toEqual([{ type: "text", text: "better late than never" }]);
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+
+it("replays on a fresh agent instead of resuming a disposed agent's parked call", async () => {
 		setGrokBuildToolSource(() => [{
 			name: "read",
 			description: "Read file contents",
