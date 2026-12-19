@@ -4,7 +4,7 @@ This file is the contract for changes to this package. The package registers the
 
 ## SDK and isolation
 
-`@cursor/sdk` is 1.5.6. Read the installed types before changing `Agent.create`, `agent.send`, `tools`, or `Cursor.models.list`.
+`@cursor/sdk` is 1.6.0. Read the installed types before changing `Agent.create`, `agent.send`, `tools`, or `Cursor.models.list`.
 
 Use local agents only. `local.fs` is `emptyFs()`, so the host workspace stays unattached. `local.settingSources` is `[]`, so Grok Build's rules, plugins, and MCP config stay unloaded.
 
@@ -12,7 +12,7 @@ Keep the session `JsonlLocalAgentStore` in a temporary directory. Delete that di
 
 A child delta frame carries the id of the send whose run produced it, and the host routes it to that send's callback only. A frame whose send is unknown is dropped. Never route a frame to the newest send's callback: a cancelled run's generation keeps streaming after its cancel, and its frames landing in the follow-up turn's sink garble the message and cut it as a rewrite. A send's handler lives as long as the isolate, because the run a steer queues streams through the send that steered.
 
-The host sets `CURSOR_SDK_LOCAL_MODEL_CATALOG_JSON` from the saved model list for the API key before spawning the child, so `Agent.create` validates the model offline instead of fetching GET /v1/models and waiting out the SDK's ten-second ceiling. When no list is saved for the key the child fetches, and the boot budget clears that ten-second ceiling with room to spawn.
+The host sets `CURSOR_SDK_LOCAL_MODEL_CATALOG_JSON` from the saved model list for the API key before spawning the child, so `Agent.create` validates the model offline instead of fetching the model catalog and waiting out the SDK's ten-second ceiling. When no list is saved for the key the child fetches (`AiService/AvailableModels` on SDK 1.6.0), and the boot budget clears that ten-second ceiling with room to spawn. A catalog fetch that fails no longer fails `Agent.create` on 1.6.0: the agent boots, and the first send's model check fails instead, so a boot failure never means the catalog was unreachable.
 
 The SDK reports an MCP tool result's image data as protobuf bytes while its update schema requires a base64 string, including when that result is nested under a task update. The SDK's local agent store JSON round-trips a Buffer, so the echoed frame can carry those bytes as a `{ type: "Buffer", data: [...] }` object. `parseUpdate` repairs every byte shape — a Uint8Array, a plain byte array, a digit-key object, the Buffer JSON form — before the schema check, so a tool result that carries an image does not read as a protocol break. A value that is not bytes stays unrecognized. The frames outside the update are this package's own structured-clone values, asserted by the TypeScript protocol types, so the check keeps only debris out: a frame whose kind is unknown or whose id is missing, or an update that fails the schema check, kills the isolate, and the host first writes the raw unrecognized frame to a `pi-grok-build-protocol-frame/<uuid>.json` file under the temp directory, with the API key and Bearer tokens scrubbed, and names that file in the death detail. A shape drift inside a trusted frame degrades downstream: a missing usage cost falls back to catalog pricing, and a bad run status fails the turn.
 

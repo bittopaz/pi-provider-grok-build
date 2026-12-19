@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Changed
+
+- Changed a first run on a fresh API key so a failed model-catalog request no longer fails the turn at boot. SDK 1.6.0 creates the agent without the catalog, so the turn now fails at its first model call when the backend is down, and completes when only the catalog endpoint was down.
+
 ## [0.1.3] - 2026-12-19
 
 ### Fixed
