@@ -17,7 +17,7 @@ Run the check when a change edits any of these in `src/session.ts`:
 - the `step-started` and `step-completed` arms of `applyUpdate`
 - the `execute` closure in `customTools`, where a closed sink rejects a call
 
-Leave the check alone for argument translation, the in-place rejection that answers a delivered argument set missing a required field without parking it, usage, and thinking text. A turn that never receives step events is the turn-progress check. Text that arrives after the announced calls park is the whole-message check.
+Leave the check alone for argument translation, the in-place rejection that answers a delivered argument set missing a required field without parking it, usage, and thinking text. The vanished-step close, where a step-completed with nothing parked fails the turn because a call the step started never reached this session's executor, is also outside this model: every call that parks here reaches the executor. A turn that never receives step events is the turn-progress check. Text that arrives after the announced calls park is the whole-message check.
 
 ## Run
 
@@ -54,7 +54,7 @@ Move the sync commit below only after you have reread the covered functions at t
 
 ## Coverage
 
-Sync commit: `2e54f7ed7e5cae3e01ee4f62514fed9606d7ec69`
+Sync commit: `02fd86381e340c4865b037b2a292785ac5dcd9fc`
 
 | Action | Code |
 | --- | --- |

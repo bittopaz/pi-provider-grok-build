@@ -59,7 +59,7 @@ Move the sync commit below only after you have reread the covered functions at t
 
 ## Coverage
 
-Sync commit: `2e54f7ed7e5cae3e01ee4f62514fed9606d7ec69`
+Sync commit: `02fd86381e340c4865b037b2a292785ac5dcd9fc`
 
 | Action | Code |
 | --- | --- |
@@ -91,6 +91,7 @@ The model is finite. These bounds are the scope, not a claim about larger steps:
 - The quiet timer, a reply when nothing is parked, and the follow-up reply are fair. Once one of those stays enabled, the runtime takes it.
 - The ten-minute turn deadline is outside the model. It only adds another error close, so it cannot create a hang the model misses.
 - A storm replay, where Grok Build ended the turn while a delivered tool still ran and continued the run, rejects the parks and replays on a fresh agent. That path is outside the model.
+- The vanished-step close, where a step-completed with nothing parked fails the turn because a call the step started never reached this session's executor, is outside the model. Every call that parks in the model reaches the executor, and the close only adds another error close.
 
 A pass covers this model under those bounds. It does not cover a follow-up that parks new tools, a split edit whose results arrive one file at a time, two provider calls overlapping `getUsage`, argument translation, usage, or thinking text. A partial split edit is the closest next target: `resolvePark` waits for every file, `resumeParked` opens the sink, and the drive already waiting is blocked on the park that is still short a file.
 
