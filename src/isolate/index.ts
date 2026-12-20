@@ -1,4 +1,3 @@
-import { getAgentDir } from "@earendil-works/pi-coding-agent";
 import {
 	InteractionUpdateSchema,
 	type AgentUsage,
@@ -121,6 +120,7 @@ export type ChildToParent =
 let hostOverride: GrokBuildIsolateHost | undefined;
 let clockOverrides: Partial<IsolateClocks> = {};
 let scriptOverride: string | undefined;
+let agentDirSource: (() => string) | undefined;
 let cached: GrokBuildIsolateHost | undefined;
 let warned = false;
 
@@ -141,6 +141,11 @@ export function setGrokBuildIsolateClocks(clocks: Partial<IsolateClocks>): void 
 export function setGrokBuildIsolateScript(scriptPath: string | undefined): void {
 	scriptOverride = scriptPath;
 	resetProbeCache();
+}
+
+/** Supplies the agent directory child launches read the saved model catalog from. The extension entry wires this in because it runs where pi maps host-provided packages; this module's graph also loads inside the isolate child, a bare process where those packages do not resolve. */
+export function setGrokBuildIsolateAgentDir(source: (() => string) | undefined): void {
+	agentDirSource = source;
 }
 
 export function currentIsolateClocks(limits?: Partial<IsolateClocks>): IsolateClocks {
@@ -184,7 +189,7 @@ async function chooseFirst(init: IsolateInit): Promise<{ host?: GrokBuildIsolate
 	const { createChildIsolateHost } = await import("./child-host.js");
 	const child = createChildIsolateHost({
 		limits: currentIsolateClocks(),
-		agentDir: getAgentDir(),
+		...(agentDirSource !== undefined ? { agentDir: agentDirSource() } : {}),
 		...(scriptOverride !== undefined ? { scriptPath: scriptOverride } : {}),
 	});
 	try {

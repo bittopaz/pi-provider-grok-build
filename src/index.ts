@@ -3,6 +3,7 @@ import { getAgentDir, type ExtensionAPI, type ToolInfo } from "@earendil-works/p
 import { normalizeGrokBuildApiKey } from "./api-key.js";
 import { fallbackGrokBuildModel, loadGrokBuildModels, rememberedGrokBuildModels } from "./models.js";
 import { resetGrokBuildSession, setGrokBuildSessionId, setGrokBuildToolSource, streamGrokBuild } from "./provider.js";
+import { setGrokBuildIsolateAgentDir } from "./isolate/index.js";
 import { appendEarlierGrokBuildCalls } from "./usage.js";
 import { type GrokBuildToolSpec } from "./session.js";
 
@@ -98,6 +99,7 @@ export function grokBuildToolSpecs(tools: readonly ToolSpecInput[], activeNames:
 
 export default function (pi: ExtensionAPI) {
 	setGrokBuildToolSource(() => grokBuildToolSpecs(pi.getAllTools(), pi.getActiveTools()));
+	setGrokBuildIsolateAgentDir(getAgentDir);
 	pi.on("session_start", (_event, ctx) => {
 		setGrokBuildSessionId(ctx.sessionManager.getSessionId());
 	});

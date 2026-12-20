@@ -6,6 +6,7 @@
 
 - Fixed a pi package install failing on a host that installs the package without its dev dependencies. The pi runtime packages are supplied by pi's extension loader, but were declared as dev dependencies with a versioned peer range the loader does not map; they are now peer dependencies with a `*` range, as pi requires.
 - Fixed the first turn on such a host failing in the isolate child host, whose lazy import escapes the loader's mapping; it now receives the agent directory from its caller and imports nothing from pi.
+- Fixed every session's first turn on a pi install falling back to an in-process agent with a warning. The isolate child loads the protocol module, which had come to import a host package the child cannot resolve, so it died at boot; the extension entry now wires the agent directory in instead.
 
 ### Changed
 
