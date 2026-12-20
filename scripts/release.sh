@@ -71,9 +71,15 @@ command git commit -m "Add [Unreleased] section for next cycle"
 git push origin main "$tag"
 
 echo "== verify the tag in CI =="
+# Match the run by the commit the tag points at. A deleted and recreated tag
+# keeps its old runs listed under the same branch name, and a just-pushed run
+# takes a few seconds to register, so branch alone can hand back a stale run
+# that already completed, and the script would exit while the real run is still
+# starting or failing.
+tag_commit="$(git rev-list -n 1 "$tag")"
 run_id=""
 for _ in $(seq 1 20); do
-	run_id="$(gh run list --workflow=release.yml --branch "$tag" --limit 1 -R "$repo" --json databaseId --jq '.[0].databaseId // empty')"
+	run_id="$(gh run list --workflow=release.yml --branch "$tag" --limit 10 -R "$repo" --json databaseId,headSha --jq ".[] | select(.headSha == \"$tag_commit\") | .databaseId" | head -n 1)"
 	[[ -n "$run_id" ]] && break
 	sleep 3
 done
