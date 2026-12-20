@@ -24,7 +24,15 @@ Set `GROK_BUILD_API_KEY`, or run `/login` in Pi and choose Grok Build.
 pi --model grok-build/grok-4.7
 ```
 
-The id after `grok-build/` comes from your account's catalog. With no API key, or with nothing saved, the only model is `grok-4.6`. When a list is saved, Pi uses it if the network is off or the list call fails.
+A few things worth noting:
+
+- The id after `grok-build/` comes from your account's model catalog. With no
+  API key, or with no saved catalog for the key, the only model is `grok-4.6`.
+  When a list has been saved, Pi falls back to it if the network is off, the
+  list call fails, or the call does not answer within ten seconds.
+- Fast mode is not supported. 
+- For the full model catalog available to your account, run `pi --list-models
+  grok-build`.
 
 ## Configure
 
@@ -58,33 +66,6 @@ These are all the files the extension writes.
 | `<temp>/pi-grok-build-turn-trace.jsonl` | The turn trace. Created only while `PI_GROK_BUILD_TURN_TRACE` is set. |
 
 The local Grok Build agent keeps its own session store in a temporary directory. That directory is deleted when the agent is disposed, so it never accumulates.
-
-## What a session does
-
-The agent sees an empty file tree. Your workspace, your Grok Build rules, and your Grok Build plugins stay out. Pi passes every active tool, including extension tools such as `agent`. Each call runs in Pi, and the result goes back to the model. With no active tools, the agent receives none. Escape rejects a waiting tool call and cancels the run.
-
-The same agent stays across turns that only append. The first turn sends the transcript. Later turns send only the new user text. A shorter transcript, or one whose earlier turns differ, replaces that agent and sends the transcript again. That agent writes each past tool call as "The read tool already ran with ...". It leaves thinking text out.
-
-Images go on the model request and stay out of the transcript text.
-
-## Models
-
-Grok Build does not report a context window, so this package publishes one. Output is 16,384 tokens. An id missing from the table is 128,000 tokens.
-
-| Context tokens | Model ids |
-| --- | --- |
-| 200,000 | `composer-2.5`, `default`, `glm-5.2` |
-| 256,000 | `grok-4.5`, `grok-4.6` |
-| 262,144 | `kimi-k2.7-code` |
-| 500,000 | `grok-4.7` |
-| 1,000,000 | `glm-5p3`, `glm-5p3-flash` |
-| 1,048,576 | `deepseek-v41-flash-1017`, `kimi-k3` |
-
-When the catalog has a `context` value equal to that window, the request sends it.
-
-If the catalog lists `reasoning`, `reasoning_effort`, `effort`, or `thinking`, the thinking picker uses that parameter's values. Off sends the first of `off`, `none`, and `false` that the catalog lists. A model with none of those parameters has thinking off.
-
-When the catalog lists `fast` as `false`, every request sends `fast=false`, at every thinking level.
 
 ## Contribute
 
