@@ -1,3 +1,4 @@
+import { getAgentDir } from "@earendil-works/pi-coding-agent";
 import {
 	InteractionUpdateSchema,
 	type AgentUsage,
@@ -183,6 +184,7 @@ async function chooseFirst(init: IsolateInit): Promise<{ host?: GrokBuildIsolate
 	const { createChildIsolateHost } = await import("./child-host.js");
 	const child = createChildIsolateHost({
 		limits: currentIsolateClocks(),
+		agentDir: getAgentDir(),
 		...(scriptOverride !== undefined ? { scriptPath: scriptOverride } : {}),
 	});
 	try {

@@ -218,15 +218,13 @@ describe("child isolate host", () => {
 
 	it("gives the child the saved model catalog so its create needs no network", async () => {
 		const agentDir = await mkdtemp(join(tmpdir(), "pi-grok-build-agent-dir-"));
-		const previousAgentDir = process.env.PI_CODING_AGENT_DIR;
-		process.env.PI_CODING_AGENT_DIR = agentDir;
 		try {
 			writeCachedGrokBuildModels("test-key", [
 				{ id: "glm-5p3", displayName: "GLM 5.3" },
 				{ id: "grok-4.7", displayName: "Grok 4.7" },
 		], agentDir);
 			process.env.PI_GROK_BUILD_ISOLATE_FIXTURE = "apikey";
-			const isolate = await deadline(createChildIsolateHost({ scriptPath: fixturePath, limits: fast }).acquire({
+			const isolate = await deadline(createChildIsolateHost({ scriptPath: fixturePath, limits: fast, agentDir }).acquire({
 				apiKey: "test-key",
 				model,
 				mcp: false,
@@ -243,20 +241,16 @@ describe("child isolate host", () => {
 				{ id: "grok-4.7", displayName: "Grok 4.7" },
 			]));
 		} finally {
-			if (previousAgentDir === undefined) delete process.env.PI_CODING_AGENT_DIR;
-			else process.env.PI_CODING_AGENT_DIR = previousAgentDir;
 			await rm(agentDir, { recursive: true, force: true });
 		}
 	});
 
 	it("omits the catalog when no cache matches the key", async () => {
 		const agentDir = await mkdtemp(join(tmpdir(), "pi-grok-build-agent-dir-"));
-		const previousAgentDir = process.env.PI_CODING_AGENT_DIR;
-		process.env.PI_CODING_AGENT_DIR = agentDir;
 		try {
 			writeCachedGrokBuildModels("other-key", [{ id: "glm-5p3", displayName: "GLM 5.3" }], agentDir);
 			process.env.PI_GROK_BUILD_ISOLATE_FIXTURE = "apikey";
-			const isolate = await deadline(createChildIsolateHost({ scriptPath: fixturePath, limits: fast }).acquire({
+			const isolate = await deadline(createChildIsolateHost({ scriptPath: fixturePath, limits: fast, agentDir }).acquire({
 				apiKey: "test-key",
 				model,
 				mcp: false,
@@ -270,8 +264,6 @@ describe("child isolate host", () => {
 			if (typeof env !== "object" || env === null) throw new Error("fixture env missing");
 			expect(env.CURSOR_SDK_LOCAL_MODEL_CATALOG_JSON).toBeUndefined();
 		} finally {
-			if (previousAgentDir === undefined) delete process.env.PI_CODING_AGENT_DIR;
-			else process.env.PI_CODING_AGENT_DIR = previousAgentDir;
 			await rm(agentDir, { recursive: true, force: true });
 		}
 	});

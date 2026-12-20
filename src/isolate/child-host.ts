@@ -6,7 +6,6 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { inspect } from "node:util";
-import { getAgentDir } from "@earendil-works/pi-coding-agent";
 import type { InteractionUpdate, RunResult } from "@cursor/sdk";
 import { readCachedGrokBuildModels } from "../model-cache.js";
 import {
@@ -34,6 +33,8 @@ export type IsolateLaunch = {
 	execPath?: string;
 	storePrefix?: string;
 	limits?: Partial<IsolateClocks>;
+	/** Where the saved model catalog lives. The caller supplies this because this module is imported lazily, and a lazy import escapes pi's mapping of host-provided packages. */
+	agentDir?: string;
 };
 
 type Waiter = {
@@ -63,7 +64,7 @@ export function createChildIsolateHost(launch: IsolateLaunch = {}): GrokBuildIso
 	const execPath = launch.execPath ?? process.execPath;
 	const storePrefix = launch.storePrefix ?? "pi-grok-build-";
 	return {
-		acquire: (init) => startIsolate({ scriptPath, execPath, storePrefix, clocks, init }),
+		acquire: (init) => startIsolate({ scriptPath, execPath, storePrefix, clocks, agentDir: launch.agentDir, init }),
 	};
 }
 
@@ -72,6 +73,7 @@ async function startIsolate(launch: {
 	execPath: string;
 	storePrefix: string;
 	clocks: IsolateClocks;
+	agentDir?: string;
 	init: IsolateInit;
 }): Promise<GrokBuildIsolate> {
 	const storeDir = await mkdtemp(join(tmpdir(), launch.storePrefix));
@@ -80,7 +82,7 @@ async function startIsolate(launch: {
 		child = spawn(launch.execPath, [launch.scriptPath], {
 			stdio: childStdio,
 			detached: true,
-			env: childEnvironment(savedCatalogJson(launch.init.apiKey)),
+			env: childEnvironment(savedCatalogJson(launch.init.apiKey, launch.agentDir)),
 		});
 	} catch (error) {
 		await rm(storeDir, { recursive: true, force: true }).catch(() => undefined);
@@ -100,8 +102,9 @@ function childEnvironment(catalogJson: string | undefined): NodeJS.ProcessEnv {
 	return env;
 }
 
-function savedCatalogJson(apiKey: string): string | undefined {
-	const cached = readCachedGrokBuildModels(apiKey, getAgentDir());
+function savedCatalogJson(apiKey: string, agentDir: string | undefined): string | undefined {
+	if (agentDir === undefined) return undefined;
+	const cached = readCachedGrokBuildModels(apiKey, agentDir);
 	return cached !== undefined ? JSON.stringify(cached) : undefined;
 }
 

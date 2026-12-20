@@ -49,8 +49,8 @@
     "zod": "4.6.6"
   },
   "peerDependencies": {
-    "@earendil-works/pi-ai": ">=1.8.0",
-    "@earendil-works/pi-coding-agent": ">=1.8.0"
+    "@earendil-works/pi-ai": "*",
+    "@earendil-works/pi-coding-agent": "*"
   },
   "devDependencies": {
     "@earendil-works/pi-ai": "1.8.0",
@@ -63,13 +63,5 @@
     "extensions": [
       "./dist/index.js"
     ]
-  },
-  "peerDependenciesMeta": {
-    "@earendil-works/pi-ai": {
-      "optional": true
-    },
-    "@earendil-works/pi-coding-agent": {
-      "optional": true
-    }
   }
 }

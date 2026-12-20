@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- Fixed a pi package install failing on a host that installs the package without its dev dependencies. The pi runtime packages are supplied by pi's extension loader, but were declared as dev dependencies with a versioned peer range the loader does not map; they are now peer dependencies with a `*` range, as pi requires.
+- Fixed the first turn on such a host failing in the isolate child host, whose lazy import escapes the loader's mapping; it now receives the agent directory from its caller and imports nothing from pi.
+
 ### Changed
 
 - Changed a first run on a fresh API key so a failed model-catalog request no longer fails the turn at boot. SDK 1.6.0 creates the agent without the catalog, so the turn now fails at its first model call when the backend is down, and completes when only the catalog endpoint was down.
