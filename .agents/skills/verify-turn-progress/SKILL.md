@@ -9,7 +9,7 @@ A Pi turn that has started does not stay on Working. It reaches a tool delivery,
 
 The harm is the one that used to sit on screen: Pi keeps showing Working, and the turn never finishes.
 
-The check is a TLA+ model of `src/session.ts`, run with TLC 1.7.4. The question is whether the quiet timer, the tool list, a parked call, steer, an image, and abort can line up into a hang. A test only covers the orders someone wrote. TLC covers every order inside the bounds below.
+The check is a TLA+ model of `src/session.ts`, run with tla-ts. The question is whether the quiet timer, the tool list, a parked call, steer, an image, and abort can line up into a hang. A test only covers the orders someone wrote. TLC covers every order inside the bounds below.
 
 ## When a change touches this
 
@@ -25,13 +25,13 @@ Leave the check alone for argument translation, the in-place rejection that answ
 
 ## Run
 
-From the repo root, with Java 11 or later on `PATH`, or `JAVA` set to that binary, or `mise`'s Java:
+From the repo root, after `npm install`:
 
 ```sh
 .agents/skills/verify-turn-progress/check.sh
 ```
 
-The command downloads TLC 1.7.4 once, checks the jar's sha256, and refuses a different jar. It then does four things:
+The command runs the model with the repo's tla-ts binary, a devDependency pinned in package.json. It then does four things:
 
 1. `contract.mjs` reads `src/session.ts` and checks that the model still describes it.
 2. `model/TurnProgress.cfg` must pass. Both flags match the current code: the quiet timer clears the announced count, and the parked tool is resolved before steer.

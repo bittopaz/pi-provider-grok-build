@@ -12,7 +12,10 @@ set -euo pipefail
 
 cd "$(dirname "$0")/../../.."
 MODELS_DIR=".agents/skills/provider-contracts/models"
-TLA_VERSION="0.0.22" # pinned; bump only together with a full rerun of every model
+# tla-ts is a devDependency of this repo; the version is pinned in
+# package.json. npm install puts this binary in place.
+TLA_BIN="node_modules/.bin/tla"
+[ -x "$TLA_BIN" ] || { echo "the tla binary is missing; run npm install (tla is a devDependency)"; exit 1; }
 
 # --- regenerate the dependency copies from src --------------------------------
 # The copies keep three models true to the code: a change to src flows into
@@ -98,7 +101,7 @@ echo "logs: $LOG_DIR"
 
 for m in $RUN; do
 	echo "running $m ..."
-	npx -y "tla@$TLA_VERSION" "$MODELS_DIR/$m.tla.ts" -noTE > "$LOG_DIR/$m.out" 2>&1 \
+	"$TLA_BIN" "$MODELS_DIR/$m.tla.ts" -noTE > "$LOG_DIR/$m.out" 2>&1 \
 		&& echo 0 > "$LOG_DIR/$m.exit" \
 		|| echo "$?" > "$LOG_DIR/$m.exit"
 done

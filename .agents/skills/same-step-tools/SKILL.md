@@ -21,13 +21,13 @@ Leave the check alone for argument translation, the in-place rejection that answ
 
 ## Run
 
-From the repo root, with Java 11 or later on `PATH`, or `JAVA` set to that binary, or `mise`'s Java:
+From the repo root, after `npm install`:
 
 ```sh
 .agents/skills/same-step-tools/check.sh
 ```
 
-The command downloads TLC 1.7.4 once, checks the jar's sha256, and refuses a different jar. It then does three things:
+The command runs the model with the repo's tla-ts binary, a devDependency pinned in package.json. It then does three things:
 
 1. `contract.mjs` reads `src/session.ts` and checks that the model still describes it.
 2. `model/SameStep.cfg` must pass. `TimerWaitsForStep` is true, matching the `stepOpen` guard.

@@ -9,7 +9,7 @@ One assistant sentence stays on one message. Text that arrives after the tool ca
 
 The harm is the one that showed up in the session. The reply ended at "until a tool turn sticks", and the next reply opened with ", then put the fix back and run the same turn again."
 
-The check is a TLA+ model of that handoff in `src/session.ts`, run with TLC 1.7.4. A test that sends both halves of the sentence in one synchronous callback does not reach it. The model covers the next text callback, the slot where a microtask can run before that callback, and the quiet-timer close.
+The check is a TLA+ model of that handoff in `src/session.ts`, run with tla-ts. A test that sends both halves of the sentence in one synchronous callback does not reach it. The model covers the next text callback, the slot where a microtask can run before that callback, and the quiet-timer close.
 
 ## When a change touches this
 
@@ -23,13 +23,13 @@ Leave the check alone for argument translation, usage, and thinking text. A shor
 
 ## Run
 
-From the repo root, with Java 11 or later on `PATH`, or `JAVA` set to that binary, or `mise`'s Java:
+From the repo root, after `npm install`:
 
 ```sh
 .agents/skills/whole-message/check.sh
 ```
 
-The command downloads TLC 1.7.4 once, checks the jar's sha256, and refuses a different jar. It then does three things:
+The command runs the model with the repo's tla-ts binary, a devDependency pinned in package.json. It then does three things:
 
 1. `contract.mjs` reads `src/session.ts` and checks that the model still describes it.
 2. `model/WholeMessage.cfg` must pass. `ImmediateFlush` is false, matching the quiet timer.

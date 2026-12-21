@@ -13,9 +13,9 @@ From the repo root:
 ```
 
 `check.sh` regenerates the dependency copies from `src`, model-checks each
-contract with tla-ts (pinned to 0.0.22), and exits nonzero when any model
+contract with tla-ts (a devDependency, pinned in package.json), and exits nonzero when any model
 fails. A failing model's first error line prints here; the full logs land in
-the temp dir named in the output. The first run also downloads tla-ts.
+the temp dir named in the output. Run `npm install` first; tla-ts is a devDependency.
 
 ## The contracts
 
