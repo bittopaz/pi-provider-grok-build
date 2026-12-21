@@ -443,11 +443,16 @@ describe("streamGrokBuild", () => {
 	it("keeps a run that stays quiet for two minutes and then answers", async () => {
 	vi.useFakeTimers();
 	try {
+		let sendRan: (() => void) | undefined;
+		const sendStarted = new Promise<void>((resolve) => {
+			sendRan = resolve;
+		});
 		let speak: ((update: { type: string; text?: string }) => void) | undefined;
 		let finish: ((result: { status: "finished"; result: string }) => void) | undefined;
 		const send = vi.fn(async (_text: string, options: {
 			onDelta?: (event: { update: { type: string; text?: string } }) => void;
 		}) => {
+			sendRan?.();
 			speak = (update) => options.onDelta?.({ update });
 			return {
 				wait: () => new Promise<{ status: "finished"; result: string }>((resolve) => {
@@ -461,6 +466,10 @@ describe("streamGrokBuild", () => {
 		const asked = streamGrokBuild(model, transcript([
 			{ role: "user", content: "answer slowly", timestamp: 1 },
 		]), { apiKey: "test-key" });
+		// The turn reaches send after the isolate's store directory is created,
+		// which takes real event-loop turns the fake clock does not count, so
+		// wait for the send itself instead of a fixed number of zero advances.
+		await sendStarted;
 		for (let round = 0; round < 5; round += 1) await vi.advanceTimersByTimeAsync(0);
 		// A live model call can spend minutes before its first update: a long
 		// prefill or a long thinking pass streams nothing. Two minutes of
