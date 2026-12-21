@@ -4,10 +4,12 @@
 
 ### Added
 
+- Added `PI_GROK_BUILD_TURN_DEADLINE_SECONDS`, which moves the base turn deadline per process in seconds, so a live session can be tuned without a release. A positive value that rounds to at least a millisecond wins over the built-in thirty minutes; any other value keeps it.
 - Added a record of a vanished tool call. When Grok Build finishes a tool call without ever running it through the session, the turn-trace `vanished-step` line now names the tool and whether its completed update carried a result, and writes the call's started and completed payloads to a scrubbed `pi-grok-build-vanished-call/<uuid>.json` file under the temp directory, so the next occurrence shows what the server ran instead of leaving only a call id.
 
 ### Changed
 
+- Changed the turn deadline from ten minutes to thirty minutes. A max-thinking glm turn can stream thinking for longer than ten minutes while its run is alive and still working: one classification turn streamed 245k characters of thinking inside ten minutes and was cut mid-thought, and every retry was cut the same way, so the whole session died retrying. A turn that thinks for twenty minutes now completes instead of failing and re-billing the retry.
 - Changed a turn whose tool call completed without its started frame ever arriving to fail fast with a retryable error, so the session retries on a fresh agent. Such a turn was invisible to the vanished-call check and rode the turn deadline, because no delivery could ever close its message.
 
 ## [0.1.4] - 2026-12-20

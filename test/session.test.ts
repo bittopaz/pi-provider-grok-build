@@ -37,6 +37,9 @@ describe("streamGrokBuild", () => {
 		sdk.create.mockReset();
 		sdk.storeDirs.length = 0;
 		setGrokBuildToolSource(() => []);
+		// Pin the built-in bound, so an exported deadline override cannot
+		// change what this file's tests assert.
+		setGrokBuildTurnDeadlineMs(TURN_DEADLINE_MS);
 		await resetGrokBuildSession();
 	});
 

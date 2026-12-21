@@ -51,6 +51,7 @@ Set `GROK_BUILD_API_KEY`, or run `/login` in Pi and choose Grok Build. `/login` 
 | `PI_GROK_BUILD_TOOL_ARGS_DEBUG_FILE` | Where that log goes. | `grok-build-tool-args-debug.jsonl` under the temp directory |
 | `PI_GROK_BUILD_TURN_TRACE` | Any value except `0`, `false`, `no`, and `off` logs one JSON line per turn milestone, with event timings. Delta text stays out of the log. | off |
 | `PI_GROK_BUILD_TURN_TRACE_FILE` | Where that trace goes. | `pi-grok-build-turn-trace.jsonl` under the temp directory |
+| `PI_GROK_BUILD_TURN_DEADLINE_SECONDS` | The base turn deadline in seconds. A positive value that rounds to at least a millisecond wins over the built-in thirty minutes for the process; any other value keeps it. | `1800` |
 
 On Windows the two file defaults land under the Windows temp directory.
 

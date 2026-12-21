@@ -632,15 +632,44 @@ const FLUSH_STALL_MS = 8_000;
 // therefore extends the armed deadline once, by a prefill allowance estimated
 // from its character count with the same conservative chars-per-token the
 // replay budget uses, capped at the context window: a prompt past the window
-// errors or hangs, and the allowance must not grow with it.
-export const TURN_DEADLINE_MS = 600_000;
+// errors or hangs, and the allowance must not grow with it. A max-thinking
+// glm turn can also stream past the base bound while its run is alive and
+// still working: one classification turn streamed 245k characters of thinking
+// inside ten minutes and was cut mid-thought, its retries streamed 351k to
+// 386k inside 1170s and were cut the same way, and another turn streamed
+// 578s and completed. The base bound is therefore thirty minutes: a live thinking
+// turn that needs twenty minutes completes, and a silent or trickling run
+// still fails inside a bounded wait. The base bound also moves per process
+// through PI_GROK_BUILD_TURN_DEADLINE_SECONDS, in seconds, so a live
+// session can be tuned without a release.
+export const TURN_DEADLINE_MS = 1_800_000;
+export const GROK_BUILD_TURN_DEADLINE_SECONDS_ENV = "PI_GROK_BUILD_TURN_DEADLINE_SECONDS";
 export const PREFILL_MS_PER_TOKEN = 2;
-let turnDeadlineMs = TURN_DEADLINE_MS;
+// Node collapses a setTimeout delay past this ceiling onto one millisecond,
+// so an armed deadline never exceeds it.
+const MAX_TIMER_MS = 2_147_483_647;
+let turnDeadlineMs: number | undefined;
 let turnDeadlineTimer: ReturnType<typeof setTimeout> | undefined;
 let turnDeadlineBoundMs = 0;
 
-export function setGrokBuildTurnDeadlineMs(ms: number): void {
+// A pinned hook ignores the env override, so a test that pins a bound keeps
+// it regardless of the shell the suite runs under.
+export function setGrokBuildTurnDeadlineMs(ms: number | undefined): void {
 	turnDeadlineMs = ms;
+}
+
+// The env holds the bound in seconds, because a person tunes it at a shell
+// prompt. An empty or invalid value keeps the built-in bound.
+export function grokBuildTurnDeadlineOverrideMs(env: Record<string, string | undefined> = process.env): number | undefined {
+	const raw = env[GROK_BUILD_TURN_DEADLINE_SECONDS_ENV]?.trim();
+	if (!raw) return undefined;
+	const seconds = Number(raw);
+	if (!Number.isFinite(seconds) || seconds <= 0) return undefined;
+	// A positive value below half a millisecond rounds to a zero deadline,
+	// so it is rejected, and a value past the timer ceiling stops at the
+	// ceiling, because the timer cannot hold a larger delay.
+	const ms = Math.min(Math.round(seconds * 1000), MAX_TIMER_MS);
+	return ms > 0 ? ms : undefined;
 }
 
 export function grokBuildPrefillAllowanceMs(promptChars: number, contextWindow: number): number {
@@ -666,8 +695,8 @@ function fireGrokBuildTurnDeadline(): void {
 
 export function armGrokBuildTurnDeadline(): void {
 	if (turnDeadlineTimer !== undefined) clearTimeout(turnDeadlineTimer);
-	turnDeadlineBoundMs = turnDeadlineMs;
-	turnDeadlineTimer = setTimeout(fireGrokBuildTurnDeadline, turnDeadlineMs);
+	turnDeadlineBoundMs = turnDeadlineMs ?? grokBuildTurnDeadlineOverrideMs() ?? TURN_DEADLINE_MS;
+	turnDeadlineTimer = setTimeout(fireGrokBuildTurnDeadline, turnDeadlineBoundMs);
 }
 
 // The prefill allowance re-arms the clock with the whole bound, once, before
@@ -677,7 +706,9 @@ export function armGrokBuildTurnDeadline(): void {
 // while the machine sleeps, so the bound counts from here.
 export function extendGrokBuildTurnDeadline(extraMs: number): void {
 	if (extraMs <= 0 || turnDeadlineTimer === undefined) return;
-	turnDeadlineBoundMs += extraMs;
+	// The allowance must not push the armed delay past the timer ceiling,
+	// where Node collapses it onto an immediate fire.
+	turnDeadlineBoundMs = Math.min(turnDeadlineBoundMs + extraMs, MAX_TIMER_MS);
 	clearTimeout(turnDeadlineTimer);
 	turnDeadlineTimer = setTimeout(fireGrokBuildTurnDeadline, turnDeadlineBoundMs);
 }
