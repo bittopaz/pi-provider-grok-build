@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+### Added
+
+- Added a record of a vanished tool call. When Grok Build finishes a tool call without ever running it through the session, the turn-trace `vanished-step` line now names the tool and whether its completed update carried a result, and writes the call's started and completed payloads to a scrubbed `pi-grok-build-vanished-call/<uuid>.json` file under the temp directory, so the next occurrence shows what the server ran instead of leaving only a call id.
+
+### Changed
+
+- Changed a turn whose tool call completed without its started frame ever arriving to fail fast with a retryable error, so the session retries on a fresh agent. Such a turn was invisible to the vanished-call check and rode the turn deadline, because no delivery could ever close its message.
+
 ## [0.1.4] - 2026-12-20
 
 ### Fixed

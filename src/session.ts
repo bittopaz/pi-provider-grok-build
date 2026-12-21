@@ -1,4 +1,7 @@
 import { randomUUID } from "node:crypto";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import {
 	type InteractionUpdate,
 	type ModelSelection,
@@ -6,6 +9,7 @@ import {
 	type SDKCustomToolResult,
 	type SDKJsonValue,
 	type SDKUserMessage,
+	type ToolCall as SDKToolCall,
 } from "@cursor/sdk";
 import {
 	getCurrentSystemPrompt,
@@ -22,7 +26,7 @@ import {
 } from "@earendil-works/pi-ai";
 import { grokBuildModelSelection } from "./models.js";
 import { logGrokBuildToolArgs } from "./tool-args-debug.js";
-import { traceGrokBuildTurn } from "./turn-trace.js";
+import { grokBuildTurnTraceEnabled, traceGrokBuildTurn } from "./turn-trace.js";
 import { grokBuildToolResultText } from "./tool-result.js";
 import { grokBuildIsolateHost, type GrokBuildIsolate, type GrokBuildIsolateRun, type IsolateTool } from "./isolate/index.js";
 import { buildGrokBuildPrompt, grokBuildMessageMark, grokBuildPendingUserText, grokBuildPromptImages, grokBuildReplayBudgetChars, REPLAY_CHARS_PER_TOKEN } from "./prompt.js";
@@ -119,12 +123,18 @@ const rejectedIds = new Set<string>();
 // redelivery after its step ended cannot cut a later step's set.
 const answeredIds = new Set<string>();
 // Call ids the SDK named on tool-call-started, collected for the message the
-// sink serves. Grok Build can finish a step's tool calls without ever running
-// them through this session: execute is never invoked, Pi never sees the calls, and
-// the model keeps going on results Pi never gave it. Such a step is dead from this
-// side, so the first of them fails the message with a retryable error instead of leaving
-// the turn on a sink no tool call can ever close.
-const startedCallIds = new Set<string>();
+// sink serves together with the payloads of their started and completed
+// updates, so a vanished call leaves behind what Grok Build ran and whether
+// its completed update carried the tool's result. A completed update whose
+// started frame never arrived also lands here, so a call the SDK finished
+// without Pi and without even its started frame fails the turn at
+// step-completed instead of riding the deadline. Grok Build can finish a
+// step's tool calls without ever running them through this session: execute
+// is never invoked, Pi never sees the calls, and the model keeps going on
+// results Pi never gave it. Such a step is dead from this side, so the first
+// of them fails the message with a retryable error instead of leaving the
+// turn on a sink no tool call can ever close.
+const startedCalls = new Map<string, { started?: SDKToolCall; completed?: SDKToolCall }>();
 // Every call id this session has executed, for the life of the agent. A started id
 // missing from this set never reached the executor at all.
 const executedCallIds = new Set<string>();
@@ -912,7 +922,7 @@ function withoutEditPath(edit: JsonObject): JsonObject {
 
 function openSink(turn: GrokBuildTurn): Sink {
 	stepOpen = false;
-	startedCallIds.clear();
+	startedCalls.clear();
 	turn.stream.push({ type: "start", partial: turn.partial });
 	const current: Sink = {
 		stream: turn.stream,
@@ -956,10 +966,41 @@ function watch(signal: AbortSignal | undefined): void {
 	unwatch = () => signal.removeEventListener("abort", onAbort);
 }
 
+// The started and completed payloads of a vanished call are the only record of
+// what Grok Build ran server-side, and whether the completed update carried
+// the tool's result, which is the fact that decides whether a later fix could
+// recover that result instead of failing the turn. Occurrences are days
+// apart, so the detection writes them out at once, scrubbed, beside the
+// protocol-frame dumps, and the vanished-step line names the file.
+function dumpVanishedCall(
+	id: string,
+	payloads: { started?: SDKToolCall; completed?: SDKToolCall } | undefined,
+	scrub: (text: string) => string,
+): string {
+	try {
+		const dir = join(tmpdir(), "pi-grok-build-vanished-call");
+		mkdirSync(dir, { recursive: true });
+		const file = join(dir, randomUUID() + ".json");
+		writeFileSync(file, scrub(JSON.stringify({
+			callId: id,
+			startedToolCall: payloads?.started,
+			completedToolCall: payloads?.completed,
+		}, null, 2)));
+		return file;
+	} catch {
+		return "";
+	}
+}
+
 function applyUpdate(update: InteractionUpdate, turn: GrokBuildTurn): void {
 	void traceGrokBuildTurn(DELTA_TYPES.has(update.type) ? "delta" : "update", {
 		type: update.type,
 		...(update.type === "tool-requests-listed" ? { callCount: update.callCount } : {}),
+		...(update.type === "tool-call-started" || update.type === "tool-call-completed" ? {
+			callId: update.callId,
+			tool: update.toolCall?.type ?? "",
+			...(update.type === "tool-call-completed" ? { hasResult: update.toolCall?.result !== undefined } : {}),
+		} : {}),
 	});
 	void turn.options?.onProviderStreamEvent?.(update, turn.model);
 	// A full announced set still has to be delivered after the step opens.
@@ -991,9 +1032,20 @@ function applyUpdate(update: InteractionUpdate, turn: GrokBuildTurn): void {
 		// means the run finished it without Pi, and no delivery can ever
 		// close the sink, so the turn would ride to its deadline.
 		if (!unnamedExecuteSeen) {
-			const vanished = [...startedCallIds].filter((id) => !executedCallIds.has(id));
+			const vanished = [...startedCalls.keys()].filter((id) => !executedCallIds.has(id));
 			if (vanished.length > 0) {
-				void traceGrokBuildTurn("vanished-step", { callId: vanished[0] ?? "" });
+				const id = vanished[0] ?? "";
+				const payloads = startedCalls.get(id);
+				const completed = payloads?.completed;
+				void traceGrokBuildTurn("vanished-step", {
+					callId: id,
+					tool: completed?.type ?? payloads?.started?.type ?? "",
+					hasResult: completed?.result !== undefined,
+					// The dump runs only while the trace is on: the vanished-step
+					// line that names the file exists only then, so a dump written
+					// with the trace off would be a file nothing names.
+					dump: grokBuildTurnTraceEnabled() ? dumpVanishedCall(id, payloads, turn.scrub) : "",
+				});
 				// The streamed text is a preamble the vanished call never
 				// fulfilled, and the rewrite that follows can concatenate a
 				// second generation onto it, so no answer here is kept: the
@@ -1004,7 +1056,15 @@ function applyUpdate(update: InteractionUpdate, turn: GrokBuildTurn): void {
 		return;
 	}
 	if (update.type === "tool-call-started") {
-		if (update.callId !== undefined) startedCallIds.add(update.callId);
+		if (update.callId !== undefined) {
+			startedCalls.set(update.callId, { ...startedCalls.get(update.callId), started: update.toolCall });
+		}
+		return;
+	}
+	if (update.type === "tool-call-completed") {
+		if (update.callId !== undefined) {
+			startedCalls.set(update.callId, { ...startedCalls.get(update.callId), completed: update.toolCall });
+		}
 		return;
 	}
 	if (update.type === "model-call-completed") {
@@ -1191,7 +1251,7 @@ async function dispose(): Promise<void> {
 	expectedToolCount = undefined;
 	rejectedIds.clear();
 	answeredIds.clear();
-	startedCallIds.clear();
+	startedCalls.clear();
 	executedCallIds.clear();
 	unnamedExecuteSeen = false;
 	stepOpen = false;
