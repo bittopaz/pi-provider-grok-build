@@ -10,6 +10,7 @@ import {
 	type SDKAgent,
 } from "@cursor/sdk";
 import { withMutedSdkOutput } from "../output.js";
+import { GROK_BUILD_TEMP_PREFIX } from "../temp-paths.js";
 import {
 	IsolateUnavailableError,
 	type GrokBuildIsolate,
@@ -22,7 +23,7 @@ import {
 export function createInProcessIsolateHost(): GrokBuildIsolateHost {
 	return {
 		acquire: async (init) => {
-			const storeDir = await mkdtemp(join(tmpdir(), "pi-grok-build-"));
+			const storeDir = await mkdtemp(join(tmpdir(), GROK_BUILD_TEMP_PREFIX));
 			try {
 				const agent = await withMutedSdkOutput(() => Agent.create({
 					apiKey: init.apiKey,

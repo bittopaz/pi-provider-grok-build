@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { mkdirSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { grokBuildTempDir } from "./temp-paths.js";
 import {
 	type InteractionUpdate,
 	type ModelSelection,
@@ -978,7 +978,7 @@ function dumpVanishedCall(
 	scrub: (text: string) => string,
 ): string {
 	try {
-		const dir = join(tmpdir(), "pi-grok-build-vanished-call");
+		const dir = grokBuildTempDir("vanished-call");
 		mkdirSync(dir, { recursive: true });
 		const file = join(dir, randomUUID() + ".json");
 		writeFileSync(file, scrub(JSON.stringify({

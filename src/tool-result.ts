@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { mkdirSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { grokBuildTempDir } from "./temp-paths.js";
 
 /**
  * Grok Build spills a custom tool result whose JSON exceeds 12KB onto an in-memory
@@ -32,7 +32,7 @@ export function grokBuildToolResultText(text: string, save: (text: string) => st
 }
 
 function writeHostCopy(text: string): string {
-	const dir = join(tmpdir(), "pi-grok-build-tool-output");
+	const dir = grokBuildTempDir("tool-output");
 	mkdirSync(dir, { recursive: true });
 	const file = join(dir, `${randomUUID()}.txt`);
 	writeFileSync(file, text);

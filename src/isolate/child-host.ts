@@ -8,6 +8,7 @@ import { fileURLToPath } from "node:url";
 import { inspect } from "node:util";
 import type { InteractionUpdate, RunResult } from "@cursor/sdk";
 import { readCachedGrokBuildModels } from "../model-cache.js";
+import { GROK_BUILD_TEMP_PREFIX, grokBuildTempDir } from "../temp-paths.js";
 import {
 	IsolateUnavailableError,
 	currentIsolateClocks,
@@ -62,7 +63,7 @@ export function createChildIsolateHost(launch: IsolateLaunch = {}): GrokBuildIso
 	const clocks = currentIsolateClocks(launch.limits);
 	const scriptPath = launch.scriptPath ?? fileURLToPath(new URL("./child.js", import.meta.url));
 	const execPath = launch.execPath ?? process.execPath;
-	const storePrefix = launch.storePrefix ?? "pi-grok-build-";
+	const storePrefix = launch.storePrefix ?? GROK_BUILD_TEMP_PREFIX;
 	return {
 		acquire: (init) => startIsolate({ scriptPath, execPath, storePrefix, clocks, agentDir: launch.agentDir, init }),
 	};
@@ -524,7 +525,7 @@ function describeExit(code: number | null, signal: NodeJS.Signals | null): strin
 // the host temp directory before dying and name the file in the error.
 function dumpUnrecognizedFrame(raw: unknown, apiKey: string): string {
 	try {
-		const dir = join(tmpdir(), "pi-grok-build-protocol-frame");
+		const dir = grokBuildTempDir("protocol-frame");
 		mkdirSync(dir, { recursive: true });
 		const file = join(dir, `${randomUUID()}.json`);
 		let text: string;

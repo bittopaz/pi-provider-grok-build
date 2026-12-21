@@ -94,6 +94,8 @@ When the SDK reports a cost, set that message's provider total from the increase
 
 ## Logs
 
+Every temp artifact this package writes lives under the `pi-grok-build-` prefix owned by `src/temp-paths.ts`, except the tool-args debug log, whose default `/tmp/grok-build-tool-args-debug.jsonl` predates the prefix and keeps its name. A store directory dies with its isolate. The debug dumps and the trace file live until the system clears the temp directory, and nothing rotates them.
+
 A log stays off unless its env var is set. A trimmed lower-case value of empty, `0`, `false`, `no`, or `off` leaves it off. A failed write is swallowed.
 
 `GROK_BUILD_API_KEY` is the API key.

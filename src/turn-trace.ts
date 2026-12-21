@@ -1,6 +1,7 @@
 import { appendFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { GROK_BUILD_TEMP_PREFIX } from "./temp-paths.js";
 
 export const GROK_BUILD_TURN_TRACE_ENV = "PI_GROK_BUILD_TURN_TRACE";
 export const GROK_BUILD_TURN_TRACE_FILE_ENV = "PI_GROK_BUILD_TURN_TRACE_FILE";
@@ -12,7 +13,7 @@ export function grokBuildTurnTraceFile(env: Record<string, string | undefined> =
 	const override = env[GROK_BUILD_TURN_TRACE_FILE_ENV]?.trim();
 	if (override) return override;
 	const dir = process.platform === "win32" ? tmpdir() : "/tmp";
-	return join(dir, "pi-grok-build-turn-trace.jsonl");
+	return join(dir, `${GROK_BUILD_TEMP_PREFIX}turn-trace.jsonl`);
 }
 
 export function grokBuildTurnTraceEnabled(env: Record<string, string | undefined> = process.env): boolean {
