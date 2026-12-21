@@ -6,7 +6,7 @@ set -euo pipefail
 umask 077
 
 SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
-ROOT=$(cd "$SCRIPT_DIR/../../.." && pwd)
+ROOT=$(cd "$SCRIPT_DIR/.." && pwd)
 VERIFY_RUN_ID=${VERIFY_RUN_ID:-$(date +%Y%m%dT%H%M%S)}
 BASE="/tmp/pi-grok-build-verify/${VERIFY_RUN_ID}"
 RUN_DIR="$BASE/run"
@@ -615,7 +615,7 @@ toolext() {
   local err="$EVIDENCE_DIR/toolext/stderr.txt"
   local status=0
   run_pi "$out" "$err" \
-    pi "${PI_COMMON[@]}" -e "$ROOT/.agents/skills/verify/fixture-tool.ts" \
+    pi "${PI_COMMON[@]}" -e "$ROOT/scripts/fixture-tool.ts" \
     --tools fixture_marker --model grok-build/grok-4.6 --thinking off -p -- \
     "Call the fixture_marker tool, then reply with exactly what it returned." || status=$?
   echo "exit=$status" | tee "$EVIDENCE_DIR/toolext/meta.txt"

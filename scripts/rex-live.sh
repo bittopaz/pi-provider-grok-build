@@ -4,7 +4,7 @@
 # same command and the same follow-up prompts. Workflow: SKILL.md next to this script.
 set -euo pipefail
 
-repo_root=$(cd "$(dirname "$0")/../../.." && pwd)
+repo_root=$(cd "$(dirname "$0")/.." && pwd)
 state_dir="${TMPDIR:-/tmp}/rex-live"
 mkdir -p "$state_dir"
 

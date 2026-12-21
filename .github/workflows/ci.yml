@@ -46,10 +46,6 @@ jobs:
         with:
           node-version: '24.22.3'
           cache: npm
-      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
-        with:
-          distribution: temurin
-          java-version: '21'
       - run: npm ci --no-audit --no-fund
       - run: npm run check:contract
 
