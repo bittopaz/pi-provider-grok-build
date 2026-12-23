@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- Removed the regeneration cut that fired inside a live model step, after it ended two real sessions mid-work right after the model announced its next action, such as "Let me write the code." Grok Build can resume a stalled step with thinking after the step already streamed answer text; the resumption was never observed to completion and no confirmed same-step rewrite appears in the trace, so that thinking and the text that follows now stay on the message, and a regeneration is cut only after Grok Build ended the turn. A true same-step rewrite, if one ever occurs, now leaves both drafts concatenated on one message, and the trace events below settle which case the next occurrence is.
+
+### Added
+
+- Added turn-trace events for that shape. An `interleave` line marks a step whose answer text was followed by thinking with no tool set announced, and `interleave-text` records a scrubbed prefix of the text that follows, so the next occurrence shows at a glance whether the generation continued or restarted.
+
 ## [0.1.5] - 2026-12-21
 
 ### Added

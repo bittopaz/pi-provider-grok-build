@@ -2422,7 +2422,7 @@ describe("streamGrokBuild", () => {
 		]);
 	});
 
-	it("returns held thinking when the step ends without tools or a rewrite", async () => {
+	it("keeps the thinking that follows the answer across a step boundary", async () => {
 		const send = vi.fn(async (_text: string, options: {
 			onDelta?: (event: { update: { type: string; text?: string } }) => void;
 		}) => {
@@ -2450,7 +2450,7 @@ describe("streamGrokBuild", () => {
 		]);
 	});
 
-	it("returns held thinking when the turn ends after the answer", async () => {
+	it("keeps the thinking that follows the answer when the turn ends", async () => {
 		const send = vi.fn(async (_text: string, options: {
 			onDelta?: (event: { update: { type: string; text?: string } }) => void;
 		}) => {
@@ -2476,7 +2476,7 @@ describe("streamGrokBuild", () => {
 		]);
 	});
 
-	it("keeps the cut when an empty tool listing interrupts the suspect thinking", async () => {
+	it("appends the text that follows an empty tool listing after the answer", async () => {
 		const cancel = vi.fn(async () => undefined);
 		const send = vi.fn(async (_text: string, options: {
 			onDelta?: (event: { update: { type: string; text?: string; callCount?: number } }) => void;
@@ -2497,11 +2497,14 @@ describe("streamGrokBuild", () => {
 		]), { apiKey: "test-key" }).result();
 
 		expect(message.stopReason).toBe("stop");
-		expect(message.content).toEqual([{ type: "text", text: "draft one" }]);
-		await vi.waitFor(() => expect(cancel).toHaveBeenCalledTimes(1));
+		expect(message.content).toEqual([
+			{ type: "text", text: "draft onedraft two" },
+			{ type: "thinking", thinking: "rewrite" },
+		]);
+		expect(cancel).toHaveBeenCalledTimes(0);
 	});
 
-	it("keeps the cut when a repeated step start interrupts the suspect thinking", async () => {
+	it("appends the text that follows a repeated step start after the answer", async () => {
 		const cancel = vi.fn(async () => undefined);
 		const send = vi.fn(async (_text: string, options: {
 			onDelta?: (event: { update: { type: string; text?: string } }) => void;
@@ -2523,11 +2526,14 @@ describe("streamGrokBuild", () => {
 		]), { apiKey: "test-key" }).result();
 
 		expect(message.stopReason).toBe("stop");
-		expect(message.content).toEqual([{ type: "text", text: "draft one" }]);
-		await vi.waitFor(() => expect(cancel).toHaveBeenCalledTimes(1));
+		expect(message.content).toEqual([
+			{ type: "text", text: "draft onedraft two" },
+			{ type: "thinking", thinking: "rewrite" },
+		]);
+		expect(cancel).toHaveBeenCalledTimes(0);
 	});
 
-	it("keeps one answer when Grok Build regenerates it after the text streamed", async () => {
+	it("keeps same-step thinking and text after the answer as one message", async () => {
 		const cancel = vi.fn(async () => undefined);
 		const send = vi.fn(async (_text: string, options: {
 			onDelta?: (event: { update: { type: string; text?: string } }) => void;
@@ -2549,14 +2555,13 @@ describe("streamGrokBuild", () => {
 
 		expect(message.stopReason).toBe("stop");
 		expect(message.content).toEqual([
-			{ type: "thinking", thinking: "first thinking" },
-			{ type: "text", text: "draft one" },
+			{ type: "thinking", thinking: "first thinkingsecond thinking" },
+			{ type: "text", text: "draft onedraft two" },
 		]);
 		expect(cancel).toHaveBeenCalledTimes(0);
-		await vi.waitFor(() => expect(cancel).toHaveBeenCalledTimes(1));
 	});
 
-	it("drops the rewrite instead of carrying it into the next message", async () => {
+	it("keeps both same-step drafts on one message and the next turn clean", async () => {
 		const cancel = vi.fn(async () => undefined);
 		let sendCount = 0;
 		const send = vi.fn(async (_text: string, options: {
@@ -2581,11 +2586,14 @@ describe("streamGrokBuild", () => {
 			{ role: "user", content: "answer once", timestamp: 1 },
 		]), { apiKey: "test-key" }).result();
 		expect(first.stopReason).toBe("stop");
-		expect(first.content).toEqual([{ type: "text", text: "draft one" }]);
+		expect(first.content).toEqual([
+			{ type: "text", text: "draft onedraft two" },
+			{ type: "thinking", thinking: "rewrite" },
+		]);
 
 		const second = await streamGrokBuild(model, transcript([
 			{ role: "user", content: "answer once", timestamp: 1 },
-			assistant("draft one"),
+			assistant("draft onedraft two"),
 			{ role: "user", content: "next turn", timestamp: 2 },
 		]), { apiKey: "test-key" }).result();
 
@@ -2911,8 +2919,14 @@ describe("streamGrokBuild", () => {
 		process.env.PI_GROK_BUILD_TURN_TRACE_FILE = file;
 		try {
 			const send = vi.fn(async (_text: string, options: { onDelta?: (event: { update: { type: string; text?: string } }) => void }) => {
+				options.onDelta?.({ update: { type: "step-started" } });
 				options.onDelta?.({ update: { type: "thinking-delta", text: "a" } });
 				options.onDelta?.({ update: { type: "thinking-delta", text: "b" } });
+				options.onDelta?.({ update: { type: "text-delta", text: "answer." } });
+				options.onDelta?.({ update: { type: "thinking-delta", text: "c" } });
+				// A repeated start inside the open step must not disarm the marker.
+				options.onDelta?.({ update: { type: "step-started" } });
+				options.onDelta?.({ update: { type: "text-delta", text: " more." } });
 				return {
 					wait: async () => ({ status: "finished" as const, result: "ok" }),
 					cancel: async () => undefined,
@@ -2924,9 +2938,11 @@ describe("streamGrokBuild", () => {
 			]), { apiKey: "test-key" }).result();
 			expect(message.stopReason).toBe("stop");
 			await vi.waitFor(async () => {
-				const written = (await readFile(file, "utf8")).trim().split("\n").map((line) => JSON.parse(line) as { event: string; phase?: string; count?: number });
+				const written = (await readFile(file, "utf8")).trim().split("\n").map((line) => JSON.parse(line) as { event: string; phase?: string; count?: number; prefix?: string });
 				expect(written.map((line) => line.event)).toEqual(expect.arrayContaining(["open", "send-start", "send-end", "wait-start", "wait-end", "close"]));
 				expect(written.find((line) => line.event === "delta" && line.phase === "end")).toMatchObject({ count: 2 });
+				expect(written.filter((line) => line.event === "interleave")).toHaveLength(1);
+				expect(written.find((line) => line.event === "interleave-text")).toMatchObject({ prefix: " more." });
 			});
 		} finally {
 			delete process.env.PI_GROK_BUILD_TURN_TRACE;

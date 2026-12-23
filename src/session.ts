@@ -63,11 +63,10 @@ type Sink = {
 	stepHasAnswer: boolean;
 	// Grok Build declared the turn over after this sink streamed its answer.
 	turnEnded: boolean;
-	// Thinking that arrived after this step streamed its answer, held off the
-	// message until the run shows what follows it: tool calls release it as a
-	// continuation, a second text draft cuts it as a rewrite. Empty means no
-	// rewrite is suspected.
-	rewriteSuspect: string;
+	// This step streamed answer text and then thinking with no tool set
+	// announced, the shape a regeneration cut once fired on. Kept only to
+	// mark the shape in the turn trace; the content itself is appended.
+	stepInterleaved: boolean;
 };
 
 type Park = {
@@ -828,23 +827,6 @@ function returnHeldThinking(current: Sink): void {
 	flushHeldThinking(current.blocks);
 }
 
-// A stalled Grok Build stream can resume with thinking after the step already
-// streamed its answer, on a run that is still working toward its tool calls:
-// measured stall-resumes on live runs paused 5s to 28s inside a step and then
-// completed it with tool calls, and one 17s resume was cut as a rewrite, which
-// ended a live turn mid-work with its preamble as the final answer. The
-// suspect thinking is therefore held off the message until the run shows what
-// follows it. This returns it to the message's thinking block once tools, a
-// step boundary, the turn's end, or the run's finish confirm a continuation;
-// a rewrite cut drops it with the sink.
-function releaseRewriteSuspect(current: Sink, outcome: string): void {
-	if (current.rewriteSuspect === "") return;
-	const suspect = current.rewriteSuspect;
-	current.rewriteSuspect = "";
-	current.blocks.appendThinking(suspect);
-	void traceGrokBuildTurn("rewrite-resolved", { outcome });
-}
-
 function flushParks(): void {
 	const current = sink;
 	if (!current || current.closed) return;
@@ -855,7 +837,6 @@ function flushParks(): void {
 		return;
 	}
 	void traceGrokBuildTurn("flush", { fresh: fresh.length });
-	releaseRewriteSuspect(current, "tools");
 	clearFlushTimer();
 	expectedToolCount = undefined;
 	rejectedIds.clear();
@@ -987,7 +968,7 @@ function openSink(turn: GrokBuildTurn): Sink {
 		answerStreamed: false,
 		stepHasAnswer: false,
 		turnEnded: false,
-		rewriteSuspect: "",
+		stepInterleaved: false,
 	};
 	sink = current;
 	flushHeldThinking(current.blocks);
@@ -1068,10 +1049,9 @@ function applyUpdate(update: InteractionUpdate, turn: GrokBuildTurn): void {
 		const current = sink;
 		if (current && !current.closed) {
 			current.stepHasAnswer = false;
-			// A repeated start is not a step boundary: the answer's step is
-			// still live, so a suspect rewrite stays armed and the confirming
-			// text still cuts.
-			if (!repeatedStart) releaseRewriteSuspect(current, "step");
+			// A repeated start is not a step boundary, so an armed interleave
+			// marker survives it and the resumed text still records its prefix.
+			if (!repeatedStart) current.stepInterleaved = false;
 		}
 		scheduleFlush();
 		return;
@@ -1137,11 +1117,6 @@ function applyUpdate(update: InteractionUpdate, turn: GrokBuildTurn): void {
 	}
 	if (update.type === "tool-requests-listed") {
 		if (!sink || sink.closed) return;
-		// Tools after the answer's thinking confirm the step is continuing
-		// toward them, not rewriting: the held thinking is this message's.
-		// A listing with no calls proves nothing either way, so it leaves the
-		// suspect armed and the confirming text still cuts.
-		if (update.callCount > 0) releaseRewriteSuspect(sink, "tools");
 		expectedToolCount = update.callCount;
 		scheduleFlush();
 		return;
@@ -1155,20 +1130,12 @@ function applyUpdate(update: InteractionUpdate, turn: GrokBuildTurn): void {
 			if (live !== undefined) held.text += update.text;
 			return;
 		}
-		// Text after this step's answer, with rewrite thinking already held,
-		// is the second draft: cut before it concatenates onto the first. An
-		// empty listing announced no tools, so it does not hold the cut back.
-		if (
-			current.rewriteSuspect !== ""
-			&& !current.turnEnded
-			&& (expectedToolCount === undefined || expectedToolCount === 0)
-			&& freshParks().length === 0
-		) {
-			cutRegeneratedAnswer(current);
-			return;
+		if (current.stepInterleaved) {
+			current.stepInterleaved = false;
+			// The prefix shows what the resumed generation wrote, so the next
+			// incident settles continuation versus restart at a glance.
+			void traceGrokBuildTurn("interleave-text", { prefix: turn.scrub(update.text.slice(0, 120)) });
 		}
-		// Reachable with a suspect only when parked calls own this step.
-		releaseRewriteSuspect(current, "parks");
 		current.blocks.appendText(update.text);
 		current.sawText = true;
 		current.answerStreamed = true;
@@ -1183,42 +1150,38 @@ function applyUpdate(update: InteractionUpdate, turn: GrokBuildTurn): void {
 			if (live !== undefined) holdThinking(update.text);
 			return;
 		}
-		// Thinking that starts after this sink streamed an answer is a rewrite
-		// only once Grok Build ended the turn: the run continuing on its own
-		// after that is the storm that never ends, so the cut is immediate.
-		// Inside the live step the same thinking is ambiguous. A rewrite
-		// arrives as a second draft beside the first, and one provider call
-		// is one Pi message, so a second draft reads as a duplicated reply.
-		// But a stalled stream also resumes with thinking while the run still
-		// works toward its tool calls, and cutting that ended a live turn
-		// mid-work with its preamble as the final answer. The thinking is
-		// therefore held off the message until the run shows what follows it:
-		// tool calls release it as a continuation, a second text draft cuts
-		// it as a rewrite. The rewrite is not a new step of a live turn: a
-		// step that streamed a preamble and then tools is a continuation,
-		// not a rewrite, and so is the thinking of a next step while the turn
-		// never ended. An announced tool set or a parked call is never a
-		// rewrite; the flush machinery owns that step. A turn that ended
-		// with nothing streamed also cuts: Grok Build restarting on its own
-		// with no reply to keep is a storm that never ends the run, so the
-		// message closes and the session can retry.
+		// Thinking after Grok Build ended the turn is the backend rewriting
+		// on its own, the storm that never ends the run, so the cut is
+		// immediate. A turn that ended with nothing streamed also cuts: Grok
+		// Build restarting on its own with no reply to keep would never end
+		// the run, so the message closes and the session can retry. An
+		// announced tool set or a parked call is never a rewrite; the flush
+		// machinery owns that step.
 		if (
-			(current.turnEnded || (current.answerStreamed && current.stepHasAnswer))
+			current.turnEnded
 			&& expectedToolCount === undefined
 			&& freshParks().length === 0
 		) {
-			if (current.turnEnded) {
-				if (current.sawText) cutRegeneratedAnswer(current);
-				else failWithoutReply(current, NO_REPLY_REWRITE);
-				return;
-			}
-			if (current.rewriteSuspect === "") void traceGrokBuildTurn("rewrite-suspect");
-			current.rewriteSuspect += update.text;
+			if (current.sawText) cutRegeneratedAnswer(current);
+			else failWithoutReply(current, NO_REPLY_REWRITE);
 			return;
 		}
-		if (current.rewriteSuspect !== "") {
-			current.rewriteSuspect += update.text;
-			return;
+		// Thinking after answer text inside a live step once armed a cut
+		// here and the next text confirmed a rewrite. Measured live runs
+		// showed the shape is a stalled stream resuming toward more text or
+		// tool calls, both cuts that fired on it ended live turns mid-work,
+		// and no confirmed same-step rewrite ever appeared in the trace, so
+		// the thinking is kept as the message's own. The events mark the
+		// shape so the next incident shows what followed it.
+		if (
+			!current.stepInterleaved
+			&& current.answerStreamed
+			&& current.stepHasAnswer
+			&& expectedToolCount === undefined
+			&& freshParks().length === 0
+		) {
+			current.stepInterleaved = true;
+			void traceGrokBuildTurn("interleave");
 		}
 		current.blocks.appendThinking(update.text);
 		return;
@@ -1247,9 +1210,6 @@ function applyUpdate(update: InteractionUpdate, turn: GrokBuildTurn): void {
 		// must not hold back the cut on a later step.
 		expectedToolCount = undefined;
 		current.turnEnded = true;
-		// The turn is over, so the held thinking is this message's; thinking
-		// that follows the ended turn cuts as a rewrite.
-		releaseRewriteSuspect(current, "turn-ended");
 	}
 }
 
@@ -1297,7 +1257,6 @@ function startDrive(run: GrokBuildIsolateRun, token: number, turn: GrokBuildTurn
 				current.sawText = true;
 			}
 			returnHeldThinking(current);
-			releaseRewriteSuspect(current, "finish");
 			current.blocks.close();
 			current.partial.stopReason = "stop";
 			closeSink(current);
@@ -1417,7 +1376,6 @@ function fail(turn: GrokBuildTurn, message: string): void {
 function finishSink(current: Sink, reason: "aborted" | "error", message: string): void {
 	if (current.closed) return;
 	returnHeldThinking(current);
-	releaseRewriteSuspect(current, reason);
 	settleCalls(current.partial.usage, usageModel);
 	current.partial.stopReason = reason;
 	current.partial.errorMessage = message;
@@ -1463,7 +1421,6 @@ function failWithoutReply(current: Sink, message: string): void {
 	clearFlushTimer();
 	settleCalls(current.partial.usage, usageModel);
 	returnHeldThinking(current);
-	releaseRewriteSuspect(current, "failed");
 	current.blocks.close();
 	current.partial.stopReason = "error";
 	current.partial.errorMessage = message;
