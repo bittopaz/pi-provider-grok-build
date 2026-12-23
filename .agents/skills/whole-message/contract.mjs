@@ -35,7 +35,10 @@ has("no-microtask", !schedule.includes("queueMicrotask") && !beforeTimer.include
 
 const update = bodyOf("function applyUpdate");
 const textAt = update.indexOf('update.type === "text-delta"');
-const textArm = textAt < 0 ? "" : update.slice(textAt, textAt + 600);
+// The arm runs to the next handler, not a fixed window: guards added to the
+// text-delta branch must not push scheduleFlush out of the checked span.
+const nextHandler = update.indexOf('update.type === "thinking-delta"');
+const textArm = textAt < 0 ? "" : update.slice(textAt, nextHandler > textAt ? nextHandler : textAt + 600);
 has("rearm", textArm.includes("scheduleFlush()"));
 
 if (missing.length === 0) {
