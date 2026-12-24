@@ -18,4 +18,4 @@ This package is a Pi provider that registers `grok-build`, lists models with `Cu
 
 ## Checks
 
-Tests live in `test/*.test.ts`. `npm test`, `npm run typecheck`, `npm run build`, `npm run check:contract`.
+Tests live in `test/*.test.ts`. `npm test`, `npm run typecheck`, `npm run format:check`, `npm run build`, `npm run check:contract`. Formatting is Biome at 100 columns; `npm run format` fixes it.
