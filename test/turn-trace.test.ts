@@ -140,4 +140,26 @@ describe("traceGrokBuildTurn", () => {
 		expect(written[5]).toMatchObject({ event: "close", reason: "toolUse", elapsedMs: 316_800 });
 		expect(written.every((line) => !("text" in line))).toBe(true);
 	});
+
+	it("names its process and turn on every line", async () => {
+		const file = await logFile();
+		const env: Env = { PI_GROK_BUILD_TURN_TRACE: "1", PI_GROK_BUILD_TURN_TRACE_FILE: file };
+		const opened = 1_700_000_000_000;
+		await traceGrokBuildTurn("open", { model: "grok-4.7" }, opened, env);
+		await traceGrokBuildTurn("send-start", {}, opened + 10, env);
+		await traceGrokBuildTurn("open", { model: "grok-4.7" }, opened + 20, env);
+		await traceGrokBuildTurn("send-start", {}, opened + 30, env);
+		const written = await lines(file);
+		// The turn counter is module state, so earlier tests in this file may
+		// have advanced it: assert the grouping, not the absolute number.
+		const first = written[0]?.turn;
+		expect(typeof first).toBe("number");
+		expect(written.map((line) => line.turn)).toEqual([
+			first,
+			first,
+			(first as number) + 1,
+			(first as number) + 1,
+		]);
+		expect(written.every((line) => line.pid === process.pid)).toBe(true);
+	});
 });

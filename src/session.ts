@@ -162,9 +162,16 @@ const answeredIds = new Set<string>();
 // of them fails the message with a retryable error instead of leaving the
 // turn on a sink no tool call can ever close.
 const startedCalls = new Map<string, { started?: SDKToolCall; completed?: SDKToolCall }>();
-// Every call id this session has executed, for the life of the agent. A started id
-// missing from this set never reached the executor at all.
-const executedCallIds = new Set<string>();
+const turnExecutedCallIds = new Set<string>();
+// Calls earlier turns of this agent already executed, moved here as each
+// turn starts. A retried run replays recorded steps, and a replayed call's
+// id sits here rather than in turnExecutedCallIds, which is what separates a
+// replayed step from a vanished call at step-completed.
+const earlierExecutedCallIds = new Set<string>();
+// Step completions this turn that replayed only earlier calls. One replay
+// rides a normal resume; a count that keeps climbing while nothing new
+// parks is a retry storm spinning on its checkpoint.
+let replayedSteps = 0;
 // One delivery without a call id disables the vanished-step close for the agent:
 // its tool-call-started frame and its park cannot be correlated.
 let unnamedExecuteSeen = false;
@@ -284,6 +291,13 @@ export async function runGrokBuildTurn(turn: GrokBuildTurn): Promise<void> {
 	const signal = turn.options?.signal;
 	void traceGrokBuildTurn("open", { model: turn.model.id });
 	armGrokBuildTurnDeadline();
+	// The turn starts here, ahead of the resume and steer branches: the
+	// calls the last turn executed become earlier ones, and a fresh
+	// startedCalls counts the frames a steer streams before its sink opens.
+	for (const id of turnExecutedCallIds) earlierExecutedCallIds.add(id);
+	turnExecutedCallIds.clear();
+	startedCalls.clear();
+	replayedSteps = 0;
 	try {
 		if (signal?.aborted) {
 			await failAborted(turn);
@@ -498,7 +512,7 @@ function customTools(
 					// Every delivery that reaches this executor counts as executed,
 					// including a rejection or a late call, so a call the SDK
 					// finishes without ever invoking it stands out.
-					executedCallIds.add(namedId);
+					turnExecutedCallIds.add(namedId);
 					const existing = parks.get(namedId);
 					if (existing) {
 						void traceGrokBuildTurn("execute", { name: spec.name, late: false });
@@ -1202,6 +1216,22 @@ function dumpVanishedCall(
 	}
 }
 
+// A retried run replays recorded steps whose calls an earlier turn of this
+// agent already executed. One replay rides a normal resume, and these lines
+// count the cycles so a storm that keeps replaying while nothing new parks
+// stands out in the trace instead of reading as a turn that simply went
+// quiet. Each counted id leaves startedCalls, so a later quiet step does
+// not count it again; only a step that starts it anew does. The closed-sink
+// call site catches a replay that streams while a steer is still in
+// flight, before the resumed turn opens its sink.
+function countReplayedStep(): void {
+	const replayed = [...startedCalls.keys()].filter((id) => earlierExecutedCallIds.has(id));
+	if (replayed.length === 0) return;
+	for (const id of replayed) startedCalls.delete(id);
+	replayedSteps += 1;
+	void traceGrokBuildTurn("replayed-step", { calls: replayed.length, cycle: replayedSteps });
+}
+
 function applyUpdate(update: InteractionUpdate, turn: GrokBuildTurn): void {
 	void traceGrokBuildTurn(DELTA_TYPES.has(update.type) ? "delta" : "update", {
 		type: update.type,
@@ -1246,6 +1276,7 @@ function applyUpdate(update: InteractionUpdate, turn: GrokBuildTurn): void {
 				held.textGapArmed = true;
 				held.thinkingGapArmed = true;
 			}
+			countReplayedStep();
 			return;
 		}
 		expectedToolCount = undefined;
@@ -1268,7 +1299,9 @@ function applyUpdate(update: InteractionUpdate, turn: GrokBuildTurn): void {
 		// means the run finished it without Pi, and no delivery can ever
 		// close the sink, so the turn would ride to its deadline.
 		if (!unnamedExecuteSeen) {
-			const vanished = [...startedCalls.keys()].filter((id) => !executedCallIds.has(id));
+			const vanished = [...startedCalls.keys()].filter(
+				(id) => !turnExecutedCallIds.has(id) && !earlierExecutedCallIds.has(id),
+			);
 			if (vanished.length > 0) {
 				const id = vanished[0] ?? "";
 				const payloads = startedCalls.get(id);
@@ -1289,6 +1322,7 @@ function applyUpdate(update: InteractionUpdate, turn: GrokBuildTurn): void {
 				failWithoutReply(current, VANISHED_STEP);
 			}
 		}
+		countReplayedStep();
 		return;
 	}
 	if (update.type === "tool-call-started") {
@@ -1533,7 +1567,8 @@ async function dispose(): Promise<void> {
 	rejectedIds.clear();
 	answeredIds.clear();
 	startedCalls.clear();
-	executedCallIds.clear();
+	turnExecutedCallIds.clear();
+	earlierExecutedCallIds.clear();
 	unnamedExecuteSeen = false;
 	stepOpen = false;
 	stormedRun = false;

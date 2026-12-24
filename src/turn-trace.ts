@@ -35,6 +35,7 @@ interface Burst {
 }
 
 let openedAt = 0;
+let turnNo = 0;
 let lastEmit = 0;
 let burst: Burst | undefined;
 let pendingAppend: Promise<void> = Promise.resolve();
@@ -47,6 +48,11 @@ function writeLine(
 ): Promise<void> {
 	const line = `${JSON.stringify({
 		time: new Date(now).toISOString(),
+		// Every provider process appends to one shared file, so each line
+		// names its process and turn. pid separates the interleaved streams
+		// and turn groups one process's lines without clock matching.
+		pid: process.pid,
+		turn: turnNo,
 		elapsedMs: now - openedAt,
 		sinceMs: now - lastEmit,
 		event,
@@ -89,6 +95,7 @@ export function traceGrokBuildTurn(
 ): Promise<void> {
 	if (!grokBuildTurnTraceEnabled(env)) return Promise.resolve();
 	if (event === "open") {
+		turnNo += 1;
 		openedAt = now;
 		lastEmit = now;
 		burst = undefined;
