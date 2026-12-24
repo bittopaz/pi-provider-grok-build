@@ -66,7 +66,12 @@ process.on("message", (raw) => {
 		// The run object settles as cancelled, but the generation it was
 		// running keeps streaming its dying deltas afterwards.
 		send({ kind: "cancel-ack", id: raw.id });
-		send({ kind: "run-settled", id: raw.id, runId: "run-steer-old", result: { id: "run-steer-old", status: "cancelled" } });
+		send({
+			kind: "run-settled",
+			id: raw.id,
+			runId: "run-steer-old",
+			result: { id: "run-steer-old", status: "cancelled" },
+		});
 		return;
 	}
 	if (raw.kind === "get-usage") {
@@ -87,7 +92,13 @@ process.on("message", (raw) => {
 		return;
 	}
 	if (raw.kind === "dispose") {
-		if (mode === "ignore-dispose" || mode === "spin" || mode === "storm" || mode === "session-wedge") return;
+		if (
+			mode === "ignore-dispose" ||
+			mode === "spin" ||
+			mode === "storm" ||
+			mode === "session-wedge"
+		)
+			return;
 		send({ kind: "disposed", id: raw.id }, () => process.exit(0));
 	}
 });
@@ -103,11 +114,14 @@ function onCreate(message) {
 		}
 	}
 	if (mode === "apikey" && typeof message.storeDir === "string") {
-		writeFileSync(join(message.storeDir, "spawn.json"), JSON.stringify({
-			argv: process.argv,
-			env: process.env,
-			apiKeyFromIpc: message.apiKey,
-		}));
+		writeFileSync(
+			join(message.storeDir, "spawn.json"),
+			JSON.stringify({
+				argv: process.argv,
+				env: process.env,
+				apiKeyFromIpc: message.apiKey,
+			}),
+		);
 	}
 	if (mode === "never-ready") {
 		setInterval(() => undefined, 1_000);
@@ -178,11 +192,25 @@ function onSend(message) {
 		send({ kind: "delta", id: message.id, update: { type: "text-delta", text: "new-live" } });
 		send({ kind: "sent", id: message.id, runId: "run-leak-new", canSteer: false });
 		send({ kind: "delta", id: leakFirstId, update: { type: "text-delta", text: "old-late" } });
-		send({ kind: "run-settled", id: message.id, runId: "run-leak-new", result: { id: "run-leak-new", status: "finished", result: "new-live" } });
-		send({ kind: "run-settled", id: leakFirstId, runId: "run-leak-old", result: { id: "run-leak-old", status: "finished", result: "old-live" } });
+		send({
+			kind: "run-settled",
+			id: message.id,
+			runId: "run-leak-new",
+			result: { id: "run-leak-new", status: "finished", result: "new-live" },
+		});
+		send({
+			kind: "run-settled",
+			id: leakFirstId,
+			runId: "run-leak-old",
+			result: { id: "run-leak-old", status: "finished", result: "old-live" },
+		});
 		// Delivered after both runs settled: the run a steer queues streams
 		// through the send that steered, so a send's handler outlives its run.
-		send({ kind: "delta", id: leakFirstId, update: { type: "text-delta", text: "old-after-settle" } });
+		send({
+			kind: "delta",
+			id: leakFirstId,
+			update: { type: "text-delta", text: "old-after-settle" },
+		});
 		return;
 	}
 	if (mode === "steer-leak") {
@@ -191,25 +219,65 @@ function onSend(message) {
 			steerLeakFirstId = message.id;
 			send({ kind: "sent", id: message.id, runId: "run-steer-old", canSteer: true });
 			send({ kind: "delta", id: message.id, update: { type: "step-started", stepId: 1 } });
-			send({ kind: "delta", id: message.id, update: { type: "thinking-delta", text: "I will run the tool." } });
-			send({ kind: "delta", id: message.id, update: { type: "thinking-completed", thinkingDurationMs: 1 } });
-			send({ kind: "delta", id: message.id, update: { type: "tool-requests-listed", callCount: 1 } });
-			send({ kind: "tool-execute", id: "exec-1", callId: "exec-1", toolCallId: "tc-1", name: "echo", args: { text: "hi" } });
+			send({
+				kind: "delta",
+				id: message.id,
+				update: { type: "thinking-delta", text: "I will run the tool." },
+			});
+			send({
+				kind: "delta",
+				id: message.id,
+				update: { type: "thinking-completed", thinkingDurationMs: 1 },
+			});
+			send({
+				kind: "delta",
+				id: message.id,
+				update: { type: "tool-requests-listed", callCount: 1 },
+			});
+			send({
+				kind: "tool-execute",
+				id: "exec-1",
+				callId: "exec-1",
+				toolCallId: "tc-1",
+				name: "echo",
+				args: { text: "hi" },
+			});
 			return;
 		}
 		// The follow-up send. The cancelled run's generation keeps streaming
 		// beside it: its thinking lands before the new run's thinking, and its
 		// next segment lands while the new answer is mid-sentence — the exact
 		// shape that cut a live reply to its first four words.
-		send({ kind: "delta", id: steerLeakFirstId, update: { type: "thinking-delta", text: "Debris from the cancelled run." } });
+		send({
+			kind: "delta",
+			id: steerLeakFirstId,
+			update: { type: "thinking-delta", text: "Debris from the cancelled run." },
+		});
 		send({ kind: "delta", id: message.id, update: { type: "step-started", stepId: 2 } });
-		send({ kind: "delta", id: message.id, update: { type: "thinking-delta", text: "Fresh thinking." } });
-		send({ kind: "delta", id: message.id, update: { type: "thinking-completed", thinkingDurationMs: 1 } });
+		send({
+			kind: "delta",
+			id: message.id,
+			update: { type: "thinking-delta", text: "Fresh thinking." },
+		});
+		send({
+			kind: "delta",
+			id: message.id,
+			update: { type: "thinking-completed", thinkingDurationMs: 1 },
+		});
 		send({ kind: "sent", id: message.id, runId: "run-steer-new", canSteer: false });
 		send({ kind: "delta", id: message.id, update: { type: "text-delta", text: "The real " } });
-		send({ kind: "delta", id: steerLeakFirstId, update: { type: "thinking-delta", text: "Debris after the text begins." } });
+		send({
+			kind: "delta",
+			id: steerLeakFirstId,
+			update: { type: "thinking-delta", text: "Debris after the text begins." },
+		});
 		send({ kind: "delta", id: message.id, update: { type: "text-delta", text: "answer." } });
-		send({ kind: "run-settled", id: message.id, runId: "run-steer-new", result: { id: "run-steer-new", status: "finished", result: "The real answer." } });
+		send({
+			kind: "run-settled",
+			id: message.id,
+			runId: "run-steer-new",
+			result: { id: "run-steer-new", status: "finished", result: "The real answer." },
+		});
 		return;
 	}
 	if (mode === "session-ok") {
@@ -237,5 +305,10 @@ function isRecord(value) {
 }
 
 function isPing(value) {
-	return isRecord(value) && value.kind === "ping" && typeof value.id === "string" && typeof value.seq === "number";
+	return (
+		isRecord(value) &&
+		value.kind === "ping" &&
+		typeof value.id === "string" &&
+		typeof value.seq === "number"
+	);
 }

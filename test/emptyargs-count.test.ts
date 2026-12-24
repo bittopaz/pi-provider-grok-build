@@ -35,25 +35,42 @@ type SendOptions = {
 const delay = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 function grepSpec() {
-	return [{
-		name: "grep",
-		description: "Search file contents",
-		inputSchema: { type: "object", properties: { pattern: { type: "string" } }, required: ["pattern"] },
-	}];
+	return [
+		{
+			name: "grep",
+			description: "Search file contents",
+			inputSchema: {
+				type: "object",
+				properties: { pattern: { type: "string" } },
+				required: ["pattern"],
+			},
+		},
+	];
 }
 
 function finishedAgent(send: ReturnType<typeof vi.fn>) {
 	sdk.create.mockResolvedValue({
 		send,
-		getUsage: async () => ({ usage: { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, totalTokens: 0 }, runs: [] }),
+		getUsage: async () => ({
+			usage: {
+				inputTokens: 0,
+				outputTokens: 0,
+				cacheReadTokens: 0,
+				cacheWriteTokens: 0,
+				totalTokens: 0,
+			},
+			runs: [],
+		}),
 		[Symbol.asyncDispose]: async () => undefined,
 	});
 }
 
 async function deliverTurn() {
-	return streamGrokBuild(model, transcript([
-		{ role: "user", content: "search the notes", timestamp: 1 },
-	]), { apiKey: "test-key" }).result();
+	return streamGrokBuild(
+		model,
+		transcript([{ role: "user", content: "search the notes", timestamp: 1 }]),
+		{ apiKey: "test-key" },
+	).result();
 }
 
 describe("empty-argument rejection count accounting", () => {
@@ -89,7 +106,12 @@ describe("empty-argument rejection count accounting", () => {
 		await expect(second).resolves.toMatchObject({ isError: true });
 		await expect(JSON.stringify(await second)).toContain("arrived with no arguments");
 		expect(message.stopReason).toBe("toolUse");
-		expect(message.content).toContainEqual({ type: "toolCall", id: "call-good", name: "grep", arguments: { pattern: "x" } });
+		expect(message.content).toContainEqual({
+			type: "toolCall",
+			id: "call-good",
+			name: "grep",
+			arguments: { pattern: "x" },
+		});
 		expect(message.content).not.toContainEqual(expect.objectContaining({ id: "call-bad" }));
 		expect(elapsed).toBeLessThan(2_000);
 	});
@@ -111,7 +133,12 @@ describe("empty-argument rejection count accounting", () => {
 		const elapsed = Date.now() - startedAt;
 
 		expect(message.stopReason).toBe("toolUse");
-		expect(message.content).toContainEqual({ type: "toolCall", id: "call-good", name: "grep", arguments: { pattern: "x" } });
+		expect(message.content).toContainEqual({
+			type: "toolCall",
+			id: "call-good",
+			name: "grep",
+			arguments: { pattern: "x" },
+		});
 		expect(elapsed).toBeLessThan(2_000);
 	});
 
@@ -138,8 +165,18 @@ describe("empty-argument rejection count accounting", () => {
 		await delay(400);
 
 		expect(message.stopReason).toBe("toolUse");
-		expect(message.content).toContainEqual({ type: "toolCall", id: "good-1", name: "grep", arguments: { pattern: "a" } });
-		expect(message.content).toContainEqual({ type: "toolCall", id: "good-2", name: "grep", arguments: { pattern: "b" } });
+		expect(message.content).toContainEqual({
+			type: "toolCall",
+			id: "good-1",
+			name: "grep",
+			arguments: { pattern: "a" },
+		});
+		expect(message.content).toContainEqual({
+			type: "toolCall",
+			id: "good-2",
+			name: "grep",
+			arguments: { pattern: "b" },
+		});
 	});
 
 	it("returns the stored rejection for an id redelivered after its step completed, without counting a slot", async () => {
@@ -168,8 +205,18 @@ describe("empty-argument rejection count accounting", () => {
 		await delay(500);
 
 		expect(message.stopReason).toBe("toolUse");
-		expect(message.content).toContainEqual({ type: "toolCall", id: "good-1", name: "grep", arguments: { pattern: "a" } });
-		expect(message.content).toContainEqual({ type: "toolCall", id: "good-2", name: "grep", arguments: { pattern: "b" } });
+		expect(message.content).toContainEqual({
+			type: "toolCall",
+			id: "good-1",
+			name: "grep",
+			arguments: { pattern: "a" },
+		});
+		expect(message.content).toContainEqual({
+			type: "toolCall",
+			id: "good-2",
+			name: "grep",
+			arguments: { pattern: "b" },
+		});
 	});
 
 	it("delivers every valid sibling when a rejected call is redelivered before the list arrives", async () => {
@@ -195,18 +242,29 @@ describe("empty-argument rejection count accounting", () => {
 		const message = await deliverTurn();
 
 		expect(message.stopReason).toBe("toolUse");
-		expect(message.content).toContainEqual({ type: "toolCall", id: "good-2", name: "grep", arguments: { pattern: "a" } });
+		expect(message.content).toContainEqual({
+			type: "toolCall",
+			id: "good-2",
+			name: "grep",
+			arguments: { pattern: "a" },
+		});
 		await delay(400);
 		const result3 = await Promise.race([good3, delay(600).then(() => "pending-parked")]);
 		// The third announced call still parks and is delivered with its step.
-		expect(message.content).toContainEqual({ type: "toolCall", id: "good-3", name: "grep", arguments: { pattern: "b" } });
+		expect(message.content).toContainEqual({
+			type: "toolCall",
+			id: "good-3",
+			name: "grep",
+			arguments: { pattern: "b" },
+		});
 		expect(JSON.stringify(result3)).not.toContain("arrived after its step");
 	});
 
 	it("keeps a rejection from cutting the next turn's announced set", async () => {
 		setGrokBuildToolSource(grepSpec);
 		let good2: Promise<unknown> | undefined;
-		const send = vi.fn()
+		const send = vi
+			.fn()
 			// Turn 1: a quiet step (no step events) announces 2 calls. The empty one is
 			// rejected; the other never executes (the documented missing call).
 			.mockImplementationOnce(async (_text: string, options: SendOptions) => {
@@ -235,22 +293,38 @@ describe("empty-argument rejection count accounting", () => {
 			});
 		finishedAgent(send);
 
-		const first = await streamGrokBuild(model, transcript([
-			{ role: "user", content: "first", timestamp: 1 },
-		]), { apiKey: "test-key" }).result();
+		const first = await streamGrokBuild(
+			model,
+			transcript([{ role: "user", content: "first", timestamp: 1 }]),
+			{ apiKey: "test-key" },
+		).result();
 		expect(first.stopReason).toBe("stop");
 
-		const second = await streamGrokBuild(model, transcript([
-			{ role: "user", content: "first", timestamp: 1 },
-			assistant("turn one done"),
-			{ role: "user", content: "second", timestamp: 2 },
-		]), { apiKey: "test-key" }).result();
+		const second = await streamGrokBuild(
+			model,
+			transcript([
+				{ role: "user", content: "first", timestamp: 1 },
+				assistant("turn one done"),
+				{ role: "user", content: "second", timestamp: 2 },
+			]),
+			{ apiKey: "test-key" },
+		).result();
 
 		expect(second.stopReason).toBe("toolUse");
-		expect(second.content).toContainEqual({ type: "toolCall", id: "good-1", name: "grep", arguments: { pattern: "a" } });
+		expect(second.content).toContainEqual({
+			type: "toolCall",
+			id: "good-1",
+			name: "grep",
+			arguments: { pattern: "a" },
+		});
 		await delay(400);
 		const result2 = await Promise.race([good2, delay(600).then(() => "pending-parked")]);
-		expect(second.content).toContainEqual({ type: "toolCall", id: "good-2", name: "grep", arguments: { pattern: "b" } });
+		expect(second.content).toContainEqual({
+			type: "toolCall",
+			id: "good-2",
+			name: "grep",
+			arguments: { pattern: "b" },
+		});
 		expect(JSON.stringify(result2)).not.toContain("arrived after its step");
 	});
 
@@ -262,7 +336,10 @@ describe("empty-argument rejection count accounting", () => {
 			if (send.mock.calls.length === 1) {
 				// Turn 1: an unannounced malformed call, then the run finishes with text.
 				execute({}, { toolCallId: "call-stale" });
-				return { wait: async () => ({ status: "finished" as const, result: "ok" }), cancel: async () => undefined };
+				return {
+					wait: async () => ({ status: "finished" as const, result: "ok" }),
+					cancel: async () => undefined,
+				};
 			}
 			// Turn 2: a quiet step (no step events) that lists two valid calls.
 			options.onDelta?.({ update: { type: "tool-requests-listed", callCount: 2 } });
@@ -272,42 +349,61 @@ describe("empty-argument rejection count accounting", () => {
 		});
 		finishedAgent(send);
 
-		const first = await streamGrokBuild(model, transcript([
-			{ role: "user", content: "turn one", timestamp: 1 },
-		]), { apiKey: "test-key" }).result();
+		const first = await streamGrokBuild(
+			model,
+			transcript([{ role: "user", content: "turn one", timestamp: 1 }]),
+			{ apiKey: "test-key" },
+		).result();
 		expect(first.stopReason).toBe("stop");
 
-		const second = await streamGrokBuild(model, transcript([
-			{ role: "user", content: "turn one", timestamp: 1 },
-			assistant("ok"),
-			{ role: "user", content: "turn two", timestamp: 2 },
-		]), { apiKey: "test-key" }).result();
+		const second = await streamGrokBuild(
+			model,
+			transcript([
+				{ role: "user", content: "turn one", timestamp: 1 },
+				assistant("ok"),
+				{ role: "user", content: "turn two", timestamp: 2 },
+			]),
+			{ apiKey: "test-key" },
+		).result();
 
 		expect(second.stopReason).toBe("toolUse");
-		expect(second.content).toContainEqual({ type: "toolCall", id: "call-good-1", name: "grep", arguments: { pattern: "x" } });
-		expect(second.content).toContainEqual({ type: "toolCall", id: "call-good-2", name: "grep", arguments: { pattern: "y" } });
+		expect(second.content).toContainEqual({
+			type: "toolCall",
+			id: "call-good-1",
+			name: "grep",
+			arguments: { pattern: "x" },
+		});
+		expect(second.content).toContainEqual({
+			type: "toolCall",
+			id: "call-good-2",
+			name: "grep",
+			arguments: { pattern: "y" },
+		});
 	});
 
 	it("names every required field of a multi-required schema in the rejection result", async () => {
-		setGrokBuildToolSource(() => [{
-			name: "grep",
-			description: "Search file contents",
-			inputSchema: {
-				type: "object",
-				properties: { pattern: { type: "string" }, path: { type: "string" } },
-				required: ["pattern", "path"],
+		setGrokBuildToolSource(() => [
+			{
+				name: "grep",
+				description: "Search file contents",
+				inputSchema: {
+					type: "object",
+					properties: { pattern: { type: "string" }, path: { type: "string" } },
+					required: ["pattern", "path"],
+				},
 			},
-		}]);
+		]);
 		let rejected: Promise<unknown> | undefined;
 		const send = vi.fn(async (_text: string, options: SendOptions) => {
 			const execute = options.local?.customTools?.grep?.execute;
 			if (!execute) throw new Error("expected a grep custom tool");
 			rejected = execute({}, { toolCallId: "call-empty" });
 			return {
-				wait: () => rejected?.then(
-					(result) => ({ status: "finished" as const, result: `saw ${JSON.stringify(result)}` }),
-					() => ({ status: "cancelled" as const }),
-				),
+				wait: () =>
+					rejected?.then(
+						(result) => ({ status: "finished" as const, result: `saw ${JSON.stringify(result)}` }),
+						() => ({ status: "cancelled" as const }),
+					),
 				cancel: async () => undefined,
 			};
 		});
@@ -330,10 +426,11 @@ describe("empty-argument rejection count accounting", () => {
 			// A degenerate delivery that is not an object carries no fields, the same as an empty map.
 			rejected = execute(null as unknown as ExecArgs, { toolCallId: "call-null" });
 			return {
-				wait: () => rejected?.then(
-					(result) => ({ status: "finished" as const, result: `saw ${JSON.stringify(result)}` }),
-					() => ({ status: "cancelled" as const }),
-				),
+				wait: () =>
+					rejected?.then(
+						(result) => ({ status: "finished" as const, result: `saw ${JSON.stringify(result)}` }),
+						() => ({ status: "cancelled" as const }),
+					),
 				cancel: async () => undefined,
 			};
 		});
@@ -366,7 +463,12 @@ describe("empty-argument rejection count accounting", () => {
 		const elapsed = Date.now() - startedAt;
 
 		expect(message.stopReason).toBe("toolUse");
-		expect(message.content).toContainEqual({ type: "toolCall", id: "call-good", name: "grep", arguments: { pattern: "x" } });
+		expect(message.content).toContainEqual({
+			type: "toolCall",
+			id: "call-good",
+			name: "grep",
+			arguments: { pattern: "x" },
+		});
 		expect(elapsed).toBeLessThan(2_000);
 	});
 
@@ -414,7 +516,12 @@ describe("empty-argument rejection count accounting", () => {
 		const elapsed = Date.now() - startedAt;
 
 		expect(message.stopReason).toBe("toolUse");
-		expect(message.content).toContainEqual({ type: "toolCall", id: "call-good", name: "grep", arguments: { pattern: "x" } });
+		expect(message.content).toContainEqual({
+			type: "toolCall",
+			id: "call-good",
+			name: "grep",
+			arguments: { pattern: "x" },
+		});
 		expect(elapsed).toBeLessThan(2_000);
 	});
 
@@ -437,7 +544,12 @@ describe("empty-argument rejection count accounting", () => {
 		const elapsed = Date.now() - startedAt;
 
 		expect(message.stopReason).toBe("toolUse");
-		expect(message.content).toContainEqual({ type: "toolCall", id: "call-good", name: "grep", arguments: { pattern: "x" } });
+		expect(message.content).toContainEqual({
+			type: "toolCall",
+			id: "call-good",
+			name: "grep",
+			arguments: { pattern: "x" },
+		});
 		expect(elapsed).toBeLessThan(2_000);
 	});
 });

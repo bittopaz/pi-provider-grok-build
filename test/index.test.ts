@@ -67,11 +67,14 @@ describe("grokBuildToolSpecs", () => {
 			},
 		};
 		const specs = grokBuildToolSpecs(
-			[{
-				name: "edit",
-				description: "Edit a single file using exact text replacement. Every edits[].oldText must match.",
-				parameters: editSchema,
-			}],
+			[
+				{
+					name: "edit",
+					description:
+						"Edit a single file using exact text replacement. Every edits[].oldText must match.",
+					parameters: editSchema,
+				},
+			],
 			["edit"],
 		);
 		expect(specs[0]?.description).toBe(
@@ -90,7 +93,8 @@ describe("grokBuildToolSpecs", () => {
 							newText: { type: "string" },
 							path: {
 								type: "string",
-								description: "File this hunk changes. When omitted, the hunk uses the top-level path.",
+								description:
+									"File this hunk changes. When omitted, the hunk uses the top-level path.",
 							},
 						},
 					},

@@ -123,7 +123,9 @@ async function restorePrevious(previousDir, distDir) {
 		await renameWithRetry(previousDir, distDir);
 		return true;
 	} catch (error) {
-		console.error(`could not restore dist/; the previous build is retained at ${previousDir}: ${error?.message ?? error}`);
+		console.error(
+			`could not restore dist/; the previous build is retained at ${previousDir}: ${error?.message ?? error}`,
+		);
 		return false;
 	}
 }
@@ -159,7 +161,8 @@ async function publishStaging(stagingDir, distDir) {
 
 async function main() {
 	const cwd = process.cwd();
-	if (!existsSync(tscPath)) throw new Error(`typescript is not installed at ${tscPath}; run npm install first.`);
+	if (!existsSync(tscPath))
+		throw new Error(`typescript is not installed at ${tscPath}; run npm install first.`);
 	await reapStrandedStaging(cwd);
 	// Pid-scoped staging isolates concurrent emits; only a complete tree publishes.
 	const stagingDir = join(cwd, `dist.staging.${process.pid}`);

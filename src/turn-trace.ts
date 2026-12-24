@@ -9,14 +9,18 @@ export const GROK_BUILD_TURN_TRACE_FILE_ENV = "PI_GROK_BUILD_TURN_TRACE_FILE";
 const DISABLED_VALUES = new Set(["", "0", "false", "no", "off"]);
 const DELTA_GAP_MS = 1_000;
 
-export function grokBuildTurnTraceFile(env: Record<string, string | undefined> = process.env): string {
+export function grokBuildTurnTraceFile(
+	env: Record<string, string | undefined> = process.env,
+): string {
 	const override = env[GROK_BUILD_TURN_TRACE_FILE_ENV]?.trim();
 	if (override) return override;
 	const dir = process.platform === "win32" ? tmpdir() : "/tmp";
 	return join(dir, `${GROK_BUILD_TEMP_PREFIX}turn-trace.jsonl`);
 }
 
-export function grokBuildTurnTraceEnabled(env: Record<string, string | undefined> = process.env): boolean {
+export function grokBuildTurnTraceEnabled(
+	env: Record<string, string | undefined> = process.env,
+): boolean {
 	const value = env[GROK_BUILD_TURN_TRACE_ENV];
 	return value !== undefined && !DISABLED_VALUES.has(value.trim().toLowerCase());
 }
@@ -59,12 +63,17 @@ function endBurst(env: Record<string, string | undefined>): Promise<void> | unde
 	const current = burst;
 	burst = undefined;
 	if (!current || (current.count === 1 && current.last === current.start)) return undefined;
-	return writeLine("delta", {
-		type: current.type,
-		phase: "end",
-		count: current.count,
-		spanMs: current.last - current.start,
-	}, current.last, env);
+	return writeLine(
+		"delta",
+		{
+			type: current.type,
+			phase: "end",
+			count: current.count,
+			spanMs: current.last - current.start,
+		},
+		current.last,
+		env,
+	);
 }
 
 // One JSON line per milestone while debugging is on. Delta text stays out of

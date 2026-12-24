@@ -69,23 +69,32 @@ function expectKilled(status: { code: number | null; signal: string | null }): v
 		expect(status.signal).toBe("SIGKILL");
 	}
 }
-async function acquire(scriptPath: string, limits: IsolateClocks = fast): Promise<GrokBuildIsolate> {
-	const isolate = await deadline(createChildIsolateHost({ scriptPath, limits }).acquire({
-		apiKey: "k",
-		model,
-		mcp: false,
-		cwd: process.cwd(),
-	}), 8_000, "acquire");
+async function acquire(
+	scriptPath: string,
+	limits: IsolateClocks = fast,
+): Promise<GrokBuildIsolate> {
+	const isolate = await deadline(
+		createChildIsolateHost({ scriptPath, limits }).acquire({
+			apiKey: "k",
+			model,
+			mcp: false,
+			cwd: process.cwd(),
+		}),
+		8_000,
+		"acquire",
+	);
 	held.push(isolate);
 	return isolate;
 }
 async function releaseAll(): Promise<void> {
 	const pending = held.splice(0);
-	await Promise.all(pending.map(async (isolate) => {
-		isolate.kill("test-cleanup");
-		await isolate.dispose();
-		await isolate.exited.catch(() => undefined);
-	}));
+	await Promise.all(
+		pending.map(async (isolate) => {
+			isolate.kill("test-cleanup");
+			await isolate.dispose();
+			await isolate.exited.catch(() => undefined);
+		}),
+	);
 }
 async function waitUntil(check: () => boolean, ms: number): Promise<boolean> {
 	const started = Date.now();
@@ -97,7 +106,10 @@ async function waitUntil(check: () => boolean, ms: number): Promise<boolean> {
 }
 function lines(path: string): string[] {
 	if (!existsSync(path)) return [];
-	return readFileSync(path, "utf8").split("\n").map((line) => line.trim()).filter((line) => line.length > 0);
+	return readFileSync(path, "utf8")
+		.split("\n")
+		.map((line) => line.trim())
+		.filter((line) => line.length > 0);
 }
 afterEach(async () => {
 	delete process.env.PI_GROK_BUILD_ISOLATE_FIXTURE;
@@ -110,16 +122,29 @@ afterEach(async () => {
 });
 describe("isolate regression findings", () => {
 	it("accepts a follow-up send after cancel waits out a slow run.cancel", async () => {
-		const isolate = await acquire(fileURLToPath(new URL("./isolate-fixtures/cancel-delay.mjs", import.meta.url)), cancelClocks);
-		const first = await deadline(isolate.send("first", { model, onDelta() {} }), 2_000, "first send");
+		const isolate = await acquire(
+			fileURLToPath(new URL("./isolate-fixtures/cancel-delay.mjs", import.meta.url)),
+			cancelClocks,
+		);
+		const first = await deadline(
+			isolate.send("first", { model, onDelta() {} }),
+			2_000,
+			"first send",
+		);
 		const started = Date.now();
 		await deadline(first.cancel(), 2_000, "cancel");
 		expect(Date.now() - started).toBeGreaterThanOrEqual(250);
-		const second = await deadline(isolate.send("second", { model, onDelta() {} }), 2_000, "second send");
+		const second = await deadline(
+			isolate.send("second", { model, onDelta() {} }),
+			2_000,
+			"second send",
+		);
 		expect(second.id).toBe("run-2");
 	});
 	it("rejects a pending send after dispose resolves", async () => {
-		const isolate = await acquire(fileURLToPath(new URL("./isolate-fixtures/stall-send.mjs", import.meta.url)));
+		const isolate = await acquire(
+			fileURLToPath(new URL("./isolate-fixtures/stall-send.mjs", import.meta.url)),
+		);
 		const events: string[] = [];
 		isolate.onEvent((event) => events.push(event.kind));
 		const outcomePromise = isolate.send("stall", { model, onDelta() {} }).then(
@@ -135,7 +160,9 @@ describe("isolate regression findings", () => {
 		expect(events).toEqual([]);
 	});
 	it("rejects a pending wait after dispose resolves", async () => {
-		const isolate = await acquire(fileURLToPath(new URL("./isolate-fixtures/stall-send.mjs", import.meta.url)));
+		const isolate = await acquire(
+			fileURLToPath(new URL("./isolate-fixtures/stall-send.mjs", import.meta.url)),
+		);
 		const run = await deadline(isolate.send("wait", { model, onDelta() {} }), 2_000, "wait send");
 		const waiting = run.wait().then(
 			() => "resolved",
@@ -149,17 +176,23 @@ describe("isolate regression findings", () => {
 		expect(outcome).toBeInstanceOf(IsolateUnavailableError);
 	});
 	it("settles wait when a tool image omits mimeType", async () => {
-		const isolate = await acquire(fileURLToPath(new URL("./isolate-fixtures/parse-loop.mjs", import.meta.url)));
-		const run = await deadline(isolate.send("go", {
-			model,
-			onDelta() {},
-			customTools: {
-				echo: {
-					description: "Echo",
-					execute: async () => ({ content: [{ type: "image", data: "abc" }] }),
+		const isolate = await acquire(
+			fileURLToPath(new URL("./isolate-fixtures/parse-loop.mjs", import.meta.url)),
+		);
+		const run = await deadline(
+			isolate.send("go", {
+				model,
+				onDelta() {},
+				customTools: {
+					echo: {
+						description: "Echo",
+						execute: async () => ({ content: [{ type: "image", data: "abc" }] }),
+					},
 				},
-			},
-		}), 2_000, "image send");
+			}),
+			2_000,
+			"image send",
+		);
 		const outcome = await Promise.race([
 			run.wait().then(
 				(result) => ({ kind: "settled" as const, status: result.status }),
@@ -179,12 +212,21 @@ describe("isolate regression findings", () => {
 			storePrefix: prefix,
 			limits: fast,
 		});
-		const error = await deadline(host.acquire({
-			apiKey: "k",
-			model,
-			mcp: false,
-			cwd: process.cwd(),
-		}).then(() => undefined, (caught: unknown) => caught), 8_000, "spawn error");
+		const error = await deadline(
+			host
+				.acquire({
+					apiKey: "k",
+					model,
+					mcp: false,
+					cwd: process.cwd(),
+				})
+				.then(
+					() => undefined,
+					(caught: unknown) => caught,
+				),
+			8_000,
+			"spawn error",
+		);
 		expect(error).toBeInstanceOf(IsolateUnavailableError);
 		if (!(error instanceof IsolateUnavailableError)) return;
 		expect(error.reason).toBe("boot");
@@ -197,12 +239,18 @@ describe("isolate regression findings", () => {
 	it("reaps an idle child after its parent exits", { timeout: 30_000 }, async () => {
 		const dir = await mkdtemp(join(tmpdir(), "pi-grok-build-idle-"));
 		const pidFile = join(dir, "pid");
-		const parentPath = fileURLToPath(new URL("./isolate-fixtures/idle-parent.mjs", import.meta.url));
+		const parentPath = fileURLToPath(
+			new URL("./isolate-fixtures/idle-parent.mjs", import.meta.url),
+		);
 		const parent = spawn(process.execPath, [parentPath, pidFile], { stdio: "ignore" });
 		try {
-			const parentCode = await deadline(new Promise<number | null>((resolve) => {
-				parent.on("exit", (code) => resolve(code));
-			}), 20_000, "idle parent");
+			const parentCode = await deadline(
+				new Promise<number | null>((resolve) => {
+					parent.on("exit", (code) => resolve(code));
+				}),
+				20_000,
+				"idle parent",
+			);
 			const childLog = (): string => {
 				try {
 					return readFileSync(`${pidFile}.log`, "utf8").slice(0, 400);
@@ -214,7 +262,11 @@ describe("isolate regression findings", () => {
 			const pid = Number(readFileSync(pidFile, "utf8"));
 			const gone = await waitUntil(() => !alive(pid), 3_000);
 			if (!gone) {
-				try { process.kill(pid, "SIGKILL"); } catch { /* already gone */ }
+				try {
+					process.kill(pid, "SIGKILL");
+				} catch {
+					/* already gone */
+				}
 			}
 			expect(gone, childLog()).toBe(true);
 		} finally {
@@ -233,7 +285,9 @@ describe("isolate regression findings", () => {
 			bootMs: 250,
 			gracefulMs: 80,
 		});
-		setGrokBuildIsolateScript(fileURLToPath(new URL("./isolate-fixtures/child.mjs", import.meta.url)));
+		setGrokBuildIsolateScript(
+			fileURLToPath(new URL("./isolate-fixtures/child.mjs", import.meta.url)),
+		);
 		setGrokBuildIsolateHost(undefined);
 		const warnings: string[] = [];
 		const original = console.warn;
@@ -241,15 +295,27 @@ describe("isolate regression findings", () => {
 			warnings.push(args.map((arg) => String(arg)).join(" "));
 		};
 		try {
-			const first = await deadline(streamGrokBuild(sessionModel, transcript([
-				{ role: "user", content: "boot wedge", timestamp: 1 },
-			]), { apiKey: "test-key" }).result(), 8_000, "first turn");
+			const first = await deadline(
+				streamGrokBuild(
+					sessionModel,
+					transcript([{ role: "user", content: "boot wedge", timestamp: 1 }]),
+					{ apiKey: "test-key" },
+				).result(),
+				8_000,
+				"first turn",
+			);
 			expect(first.stopReason).toBe("error");
 			expect(first.errorMessage).toMatch(/fresh agent/);
 			expect(first.errorMessage).not.toMatch(/Invalid User API Key/);
-			const second = await deadline(streamGrokBuild(sessionModel, transcript([
-				{ role: "user", content: "second turn", timestamp: 2 },
-			]), { apiKey: "test-key" }).result(), 8_000, "second turn");
+			const second = await deadline(
+				streamGrokBuild(
+					sessionModel,
+					transcript([{ role: "user", content: "second turn", timestamp: 2 }]),
+					{ apiKey: "test-key" },
+				).result(),
+				8_000,
+				"second turn",
+			);
 			expect(second.stopReason).toBe("error");
 			expect(second.errorMessage).toMatch(/fresh agent/);
 			expect(lines(logPath).length).toBeGreaterThanOrEqual(2);
@@ -260,7 +326,11 @@ describe("isolate regression findings", () => {
 			for (const line of lines(logPath)) {
 				const pid = Number(line);
 				if (pid > 0) {
-					try { process.kill(pid, "SIGKILL"); } catch { /* already gone */ }
+					try {
+						process.kill(pid, "SIGKILL");
+					} catch {
+						/* already gone */
+					}
 				}
 			}
 			await rm(dir, { recursive: true, force: true });
@@ -349,27 +419,37 @@ describe("isolate frame parsers", () => {
 				},
 			},
 		});
-		for (const data of [42, { "0": 256 }, { "0": -1 }, { "0": 1.5 }, { "0": Number.NaN }, { "0": 1, "00": 2 }, [300, 2]]) {
-			expect(parseChildMessage({
-				kind: "delta",
-				id: "d3",
-				update: {
-					type: "tool-call-completed",
-					callId: "call-3",
-					modelCallId: "mc-3",
-					toolCall: {
-						type: "mcp",
-						args: { toolName: "read" },
-						result: {
-							status: "success",
-							value: {
-								isError: false,
-								content: [{ image: { data, mimeType: "image/png" } }],
+		for (const data of [
+			42,
+			{ "0": 256 },
+			{ "0": -1 },
+			{ "0": 1.5 },
+			{ "0": Number.NaN },
+			{ "0": 1, "00": 2 },
+			[300, 2],
+		]) {
+			expect(
+				parseChildMessage({
+					kind: "delta",
+					id: "d3",
+					update: {
+						type: "tool-call-completed",
+						callId: "call-3",
+						modelCallId: "mc-3",
+						toolCall: {
+							type: "mcp",
+							args: { toolName: "read" },
+							result: {
+								status: "success",
+								value: {
+									isError: false,
+									content: [{ image: { data, mimeType: "image/png" } }],
+								},
 							},
 						},
 					},
-				},
-			})).toBeUndefined();
+				}),
+			).toBeUndefined();
 		}
 	});
 	it("normalizes an MCP tool result image that the SDK reports as the Buffer JSON form", () => {
@@ -389,17 +469,18 @@ describe("isolate frame parsers", () => {
 					status: "success",
 					value: {
 						isError: false,
-						content: [
-							{ text: { text: "Read image file [image/png]" } },
-							{ image },
-						],
+						content: [{ text: { text: "Read image file [image/png]" } }, { image }],
 					},
 				},
 			},
 		};
 		// The repair rewrites image.data in place, so the parsed frame carries the
 		// repaired input, with the bytes as base64.
-		expect(parseChildMessage({ kind: "delta", id: "d1", update })).toEqual({ kind: "delta", id: "d1", update });
+		expect(parseChildMessage({ kind: "delta", id: "d1", update })).toEqual({
+			kind: "delta",
+			id: "d1",
+			update,
+		});
 		expect(image.data).toBe("AQIDBA==");
 	});
 	it("leaves a Buffer-shaped image data that does not carry bytes unrecognized", () => {
@@ -409,26 +490,28 @@ describe("isolate frame parsers", () => {
 			{ type: "Buffer" },
 			{ type: "buffer", data: [1, 2] },
 		]) {
-			expect(parseChildMessage({
-				kind: "delta",
-				id: "d2",
-				update: {
-					type: "tool-call-completed",
-					callId: "call-2",
-					modelCallId: "mc-2",
-					toolCall: {
-						type: "mcp",
-						args: { toolName: "read" },
-						result: {
-							status: "success",
-							value: {
-								isError: false,
-								content: [{ image: { data, mimeType: "image/png" } }],
+			expect(
+				parseChildMessage({
+					kind: "delta",
+					id: "d2",
+					update: {
+						type: "tool-call-completed",
+						callId: "call-2",
+						modelCallId: "mc-2",
+						toolCall: {
+							type: "mcp",
+							args: { toolName: "read" },
+							result: {
+								status: "success",
+								value: {
+									isError: false,
+									content: [{ image: { data, mimeType: "image/png" } }],
+								},
 							},
 						},
 					},
-				},
-			})).toBeUndefined();
+				}),
+			).toBeUndefined();
 		}
 	});
 	it("repairs image bytes nested under a task update", () => {
@@ -443,21 +526,25 @@ describe("isolate frame parsers", () => {
 					status: "success",
 					value: {
 						isError: false,
-						content: [{ image: { data: { "0": 1, "1": 2, "2": 3, "3": 4 }, mimeType: "image/png" } }],
+						content: [
+							{ image: { data: { "0": 1, "1": 2, "2": 3, "3": 4 }, mimeType: "image/png" } },
+						],
 					},
 				},
 			},
 		};
-		expect(parseChildMessage({
-			kind: "delta",
-			id: "d4",
-			update: {
-				type: "tool-call-delta",
-				callId: "outer",
-				modelCallId: "mc-outer",
-				taskUpdate,
-			},
-		})).toEqual({
+		expect(
+			parseChildMessage({
+				kind: "delta",
+				id: "d4",
+				update: {
+					type: "tool-call-delta",
+					callId: "outer",
+					modelCallId: "mc-outer",
+					taskUpdate,
+				},
+			}),
+		).toEqual({
 			kind: "delta",
 			id: "d4",
 			update: {

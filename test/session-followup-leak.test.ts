@@ -34,24 +34,30 @@ describe("a follow-up steer whose cancelled run keeps streaming", () => {
 	}
 
 	it("keeps the whole follow-up answer instead of cutting it as a rewrite", async () => {
-		const called = await streamGrokBuild(model, transcript([
-			{ role: "user", content: "collect the causes", timestamp: 1 },
-		]), { apiKey: "test-key" }).result();
+		const called = await streamGrokBuild(
+			model,
+			transcript([{ role: "user", content: "collect the causes", timestamp: 1 }]),
+			{ apiKey: "test-key" },
+		).result();
 		expect(called.stopReason).toBe("toolUse");
 
-		const second = await streamGrokBuild(model, transcript([
-			{ role: "user", content: "collect the causes", timestamp: 1 },
-			toolResultFor(called),
-			{
-				role: "toolResult",
-				toolCallId: "tc-1",
-				toolName: "echo",
-				content: [{ type: "text", text: "log" }],
-				isError: false,
-				timestamp: 3,
-			},
-			{ role: "user", content: "go on", timestamp: 4 },
-		]), { apiKey: "test-key" }).result();
+		const second = await streamGrokBuild(
+			model,
+			transcript([
+				{ role: "user", content: "collect the causes", timestamp: 1 },
+				toolResultFor(called),
+				{
+					role: "toolResult",
+					toolCallId: "tc-1",
+					toolName: "echo",
+					content: [{ type: "text", text: "log" }],
+					isError: false,
+					timestamp: 3,
+				},
+				{ role: "user", content: "go on", timestamp: 4 },
+			]),
+			{ apiKey: "test-key" },
+		).result();
 
 		expect(second.stopReason).toBe("stop");
 		const thinking = second.content

@@ -11,10 +11,13 @@ import { errorText, withMutedSdkOutput } from "../output.js";
 import { parseParentMessage, type ChildToParent, type ParentToChild } from "./index.js";
 
 const runs = new Map<string, Run>();
-const toolWaiters = new Map<string, {
-	resolve: (result: SDKCustomToolResult) => void;
-	reject: (error: Error) => void;
-}>();
+const toolWaiters = new Map<
+	string,
+	{
+		resolve: (result: SDKCustomToolResult) => void;
+		reject: (error: Error) => void;
+	}
+>();
 let agent: SDKAgent | undefined;
 
 function reply(message: ChildToParent, callback?: () => void): void {
@@ -80,16 +83,18 @@ function route(message: ParentToChild): void {
 
 async function boot(message: Extract<ParentToChild, { kind: "create" }>): Promise<void> {
 	try {
-		agent = await withMutedSdkOutput(() => Agent.create({
-			apiKey: message.apiKey,
-			model: message.model,
-			tools: message.mcp ? ["mcp"] : [],
-			local: {
-				cwd: message.cwd,
-				store: new JsonlLocalAgentStore(message.storeDir),
-				settingSources: [],
-			},
-		}));
+		agent = await withMutedSdkOutput(() =>
+			Agent.create({
+				apiKey: message.apiKey,
+				model: message.model,
+				tools: message.mcp ? ["mcp"] : [],
+				local: {
+					cwd: message.cwd,
+					store: new JsonlLocalAgentStore(message.storeDir),
+					settingSources: [],
+				},
+			}),
+		);
 		reply({ kind: "ready", id: message.id });
 	} catch (error) {
 		reply({ kind: "fail", id: message.id, message: errorText(error) });
@@ -111,30 +116,42 @@ async function sendRun(message: Extract<ParentToChild, { kind: "send" }>): Promi
 		};
 	}
 	try {
-		const run = await withMutedSdkOutput(() => current.send(message.message, {
-			model: message.model,
-			onDelta: ({ update }) => {
-				reply({ kind: "delta", id: message.id, update });
-			},
-			...(message.tools.length > 0 ? { local: { customTools: tools } } : {}),
-		}));
+		const run = await withMutedSdkOutput(() =>
+			current.send(message.message, {
+				model: message.model,
+				onDelta: ({ update }) => {
+					reply({ kind: "delta", id: message.id, update });
+				},
+				...(message.tools.length > 0 ? { local: { customTools: tools } } : {}),
+			}),
+		);
 		runs.set(run.id, run);
-		reply({ kind: "sent", id: message.id, runId: run.id, canSteer: typeof run.steer === "function" });
+		reply({
+			kind: "sent",
+			id: message.id,
+			runId: run.id,
+			canSteer: typeof run.steer === "function",
+		});
 		void withMutedSdkOutput(() => run.wait()).then(
 			(result) => reply({ kind: "run-settled", id: message.id, runId: run.id, result }),
-			(error: unknown) => reply({
-				kind: "run-settled",
-				id: message.id,
-				runId: run.id,
-				result: { id: run.id, status: "error", error: { message: errorText(error) } },
-			}),
+			(error: unknown) =>
+				reply({
+					kind: "run-settled",
+					id: message.id,
+					runId: run.id,
+					result: { id: run.id, status: "error", error: { message: errorText(error) } },
+				}),
 		);
 	} catch (error) {
 		reply({ kind: "fail", id: message.id, message: errorText(error) });
 	}
 }
 
-function forwardTool(name: string, args: Record<string, SDKJsonValue>, toolCallId: string | undefined): Promise<SDKCustomToolResult> {
+function forwardTool(
+	name: string,
+	args: Record<string, SDKJsonValue>,
+	toolCallId: string | undefined,
+): Promise<SDKCustomToolResult> {
 	const callId = `${name}:${toolCallId ?? crypto.randomUUID()}`;
 	return new Promise((resolve, reject) => {
 		toolWaiters.set(callId, { resolve, reject });
@@ -188,7 +205,9 @@ async function steer(message: Extract<ParentToChild, { kind: "steer" }>): Promis
 		if (outcome.run) {
 			runs.set(outcome.run.id, outcome.run);
 			reply({ kind: "steer-ack", id: message.id, outcome: "queued", runId: outcome.run.id });
-			void withMutedSdkOutput(() => outcome.run?.wait() ?? Promise.reject(new Error("missing steered run"))).then(
+			void withMutedSdkOutput(
+				() => outcome.run?.wait() ?? Promise.reject(new Error("missing steered run")),
+			).then(
 				(result) => {
 					if (!outcome.run) return;
 					reply({ kind: "run-settled", id: message.id, runId: outcome.run.id, result });
@@ -228,6 +247,7 @@ async function reportUsage(id: string): Promise<void> {
 async function shutdown(id: string): Promise<void> {
 	const current = agent;
 	agent = undefined;
-	if (current) await withMutedSdkOutput(() => current[Symbol.asyncDispose]()).catch(() => undefined);
+	if (current)
+		await withMutedSdkOutput(() => current[Symbol.asyncDispose]()).catch(() => undefined);
 	reply({ kind: "disposed", id }, () => process.exit(0));
 }

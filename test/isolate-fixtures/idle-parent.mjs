@@ -34,7 +34,10 @@ child.on("exit", (code) => {
 try {
 	child.send({ kind: "ping", id: "p", seq: 1 });
 } catch (error) {
-	appendFileSync(`${pidFile}.log`, `send failed: ${error instanceof Error ? error.message : String(error)}\n`);
+	appendFileSync(
+		`${pidFile}.log`,
+		`send failed: ${error instanceof Error ? error.message : String(error)}\n`,
+	);
 	process.exit(5);
 }
 setTimeout(() => process.exit(1), 15_000);

@@ -16,20 +16,33 @@ function isListItem(value: unknown): value is ModelListItem {
 	return typeof item.id === "string" && item.id.length > 0 && typeof item.displayName === "string";
 }
 
-export function readCachedGrokBuildModels(apiKey: string, dir: string): ModelListItem[] | undefined {
+export function readCachedGrokBuildModels(
+	apiKey: string,
+	dir: string,
+): ModelListItem[] | undefined {
 	try {
 		const parsed: unknown = JSON.parse(readFileSync(join(dir, CACHE_FILE), "utf8"));
 		if (!parsed || typeof parsed !== "object") return undefined;
 		const record = parsed as Record<string, unknown>;
-		if (record.version !== CACHE_VERSION || record.keyFingerprint !== fingerprint(apiKey)) return undefined;
-		if (!Array.isArray(record.models) || record.models.length === 0 || !record.models.every(isListItem)) return undefined;
+		if (record.version !== CACHE_VERSION || record.keyFingerprint !== fingerprint(apiKey))
+			return undefined;
+		if (
+			!Array.isArray(record.models) ||
+			record.models.length === 0 ||
+			!record.models.every(isListItem)
+		)
+			return undefined;
 		return record.models;
 	} catch {
 		return undefined;
 	}
 }
 
-export function writeCachedGrokBuildModels(apiKey: string, models: ModelListItem[], dir: string): void {
+export function writeCachedGrokBuildModels(
+	apiKey: string,
+	models: ModelListItem[],
+	dir: string,
+): void {
 	if (models.length === 0) return;
 	try {
 		mkdirSync(dir, { recursive: true });

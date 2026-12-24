@@ -1,9 +1,4 @@
-import {
-	type Api,
-	type AssistantMessage,
-	type Model,
-	type Usage,
-} from "@earendil-works/pi-ai";
+import { type Api, type AssistantMessage, type Model, type Usage } from "@earendil-works/pi-ai";
 
 export type ModelCallTokens = {
 	inputTokens: number;
@@ -31,7 +26,8 @@ export function applyCatalogCost(usage: Usage, model: Model<Api>): void {
 	usage.cost.cacheRead = (rates.cacheRead / 1_000_000) * usage.cacheRead;
 	usage.cost.cacheWrite = (rates.cacheWrite / 1_000_000) * usage.cacheWrite;
 	if (usage.cost.totalFromProvider) return;
-	usage.cost.total = usage.cost.input + usage.cost.output + usage.cost.cacheRead + usage.cost.cacheWrite;
+	usage.cost.total =
+		usage.cost.input + usage.cost.output + usage.cost.cacheRead + usage.cost.cacheWrite;
 }
 
 export function applyModelCalls(usage: Usage, calls: readonly ModelCallTokens[]): void {
@@ -89,7 +85,13 @@ export function appendEarlierGrokBuildCalls(
 	usage.output = latest.output;
 	usage.cacheRead = latest.cacheRead;
 	usage.cacheWrite = latest.cacheWrite;
-	if (earlier.input === 0 && earlier.output === 0 && earlier.cacheRead === 0 && earlier.cacheWrite === 0) return;
+	if (
+		earlier.input === 0 &&
+		earlier.output === 0 &&
+		earlier.cacheRead === 0 &&
+		earlier.cacheWrite === 0
+	)
+		return;
 	appendUsage("grok-build-calls", message.provider, message.model, earlier);
 }
 

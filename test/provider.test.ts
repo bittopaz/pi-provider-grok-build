@@ -39,14 +39,26 @@ describe("streamGrokBuild", () => {
 	function finishedAgent(send: ReturnType<typeof vi.fn>) {
 		sdk.create.mockResolvedValue({
 			send,
-			getUsage: async () => ({ usage: { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, totalTokens: 0 }, runs: [] }),
+			getUsage: async () => ({
+				usage: {
+					inputTokens: 0,
+					outputTokens: 0,
+					cacheReadTokens: 0,
+					cacheWriteTokens: 0,
+					totalTokens: 0,
+				},
+				runs: [],
+			}),
 			[Symbol.asyncDispose]: async () => undefined,
 		});
 	}
 
-	function listedModel(item: Parameters<typeof grokBuildModelFromListItem>[0]): Model<"grok-build-sdk"> {
+	function listedModel(
+		item: Parameters<typeof grokBuildModelFromListItem>[0],
+	): Model<"grok-build-sdk"> {
 		const listed = grokBuildModelFromListItem(item);
-		if (listed.type === "image" || listed.type === "classifier") throw new Error("expected a chat model");
+		if (listed.type === "image" || listed.type === "classifier")
+			throw new Error("expected a chat model");
 		return {
 			...model,
 			id: listed.id,
@@ -61,9 +73,10 @@ describe("streamGrokBuild", () => {
 		const previous = process.env.GROK_BUILD_API_KEY;
 		delete process.env.GROK_BUILD_API_KEY;
 		try {
-			const message = await streamGrokBuild(model, transcript([
-				{ role: "user", content: "hello", timestamp: 1 },
-			])).result();
+			const message = await streamGrokBuild(
+				model,
+				transcript([{ role: "user", content: "hello", timestamp: 1 }]),
+			).result();
 			expect(message.stopReason).toBe("error");
 			expect(message.errorMessage).toContain("API key");
 			expect(sdk.create).not.toHaveBeenCalled();
@@ -74,29 +87,33 @@ describe("streamGrokBuild", () => {
 	});
 
 	it("sends the selected thinking level as the catalog parameter", async () => {
-		const send = vi.fn(async (_text: string, options?: { model?: unknown; onDelta?: (update: unknown) => void }) => ({
-			wait: async () => ({ status: "finished", result: "ok" }),
-			cancel: async () => undefined,
-			options,
-		}));
+		const send = vi.fn(
+			async (
+				_text: string,
+				options?: { model?: unknown; onDelta?: (update: unknown) => void },
+			) => ({
+				wait: async () => ({ status: "finished", result: "ok" }),
+				cancel: async () => undefined,
+				options,
+			}),
+		);
 		finishedAgent(send);
 		const thinkingModel = listedModel({
 			id: "grok-4.7",
 			displayName: "Grok 4.7",
-			parameters: [{
-				id: "reasoning_effort",
-				values: [
-					{ value: "low" },
-					{ value: "medium" },
-					{ value: "high" },
-					{ value: "xhigh" },
-				],
-			}],
+			parameters: [
+				{
+					id: "reasoning_effort",
+					values: [{ value: "low" }, { value: "medium" }, { value: "high" }, { value: "xhigh" }],
+				},
+			],
 		});
 
-		const selected = await streamGrokBuild(thinkingModel, transcript([
-			{ role: "user", content: "ping", timestamp: 1 },
-		]), { apiKey: "test-key", reasoning: "high" }).result();
+		const selected = await streamGrokBuild(
+			thinkingModel,
+			transcript([{ role: "user", content: "ping", timestamp: 1 }]),
+			{ apiKey: "test-key", reasoning: "high" },
+		).result();
 		expect(selected.stopReason).toBe("stop");
 		const selection = { id: "grok-4.7", params: [{ id: "reasoning_effort", value: "high" }] };
 		expect(sdk.create.mock.calls[0]?.[0].model).toEqual(selection);
@@ -104,25 +121,31 @@ describe("streamGrokBuild", () => {
 
 		sdk.create.mockClear();
 		finishedAgent(send);
-		const omitted = await streamGrokBuild(thinkingModel, transcript([
-			{ role: "user", content: "ping", timestamp: 1 },
-		]), { apiKey: "test-key" }).result();
+		const omitted = await streamGrokBuild(
+			thinkingModel,
+			transcript([{ role: "user", content: "ping", timestamp: 1 }]),
+			{ apiKey: "test-key" },
+		).result();
 		expect(omitted.stopReason).toBe("stop");
 		expect(sdk.create.mock.calls[0]?.[0].model).toEqual({ id: "grok-4.7" });
 
 		const grok46 = listedModel({
 			id: "grok-4.6",
 			displayName: "Grok 4.6",
-			parameters: [{
-				id: "effort",
-				values: [{ value: "low" }, { value: "medium" }, { value: "high" }, { value: "xhigh" }],
-			}],
+			parameters: [
+				{
+					id: "effort",
+					values: [{ value: "low" }, { value: "medium" }, { value: "high" }, { value: "xhigh" }],
+				},
+			],
 		});
 		sdk.create.mockClear();
 		finishedAgent(send);
-		const effort = await streamGrokBuild(grok46, transcript([
-			{ role: "user", content: "ping", timestamp: 1 },
-		]), { apiKey: "test-key", reasoning: "xhigh" }).result();
+		const effort = await streamGrokBuild(
+			grok46,
+			transcript([{ role: "user", content: "ping", timestamp: 1 }]),
+			{ apiKey: "test-key", reasoning: "xhigh" },
+		).result();
 		expect(effort.stopReason).toBe("stop");
 		expect(sdk.create.mock.calls[0]?.[0].model).toEqual({
 			id: "grok-4.6",
@@ -132,16 +155,20 @@ describe("streamGrokBuild", () => {
 		const deepseek = listedModel({
 			id: "deepseek-v41-flash-1017",
 			displayName: "DeepSeek",
-			parameters: [{
-				id: "reasoning_effort",
-				values: [{ value: "none" }, { value: "low" }, { value: "high" }, { value: "max" }],
-			}],
+			parameters: [
+				{
+					id: "reasoning_effort",
+					values: [{ value: "none" }, { value: "low" }, { value: "high" }, { value: "max" }],
+				},
+			],
 		});
 		sdk.create.mockClear();
 		finishedAgent(send);
-		const off = await streamGrokBuild(deepseek, transcript([
-			{ role: "user", content: "ping", timestamp: 1 },
-		]), { apiKey: "test-key" }).result();
+		const off = await streamGrokBuild(
+			deepseek,
+			transcript([{ role: "user", content: "ping", timestamp: 1 }]),
+			{ apiKey: "test-key" },
+		).result();
 		expect(off.stopReason).toBe("stop");
 		expect(sdk.create.mock.calls[0]?.[0].model).toEqual({
 			id: "deepseek-v41-flash-1017",
@@ -150,10 +177,15 @@ describe("streamGrokBuild", () => {
 	});
 
 	it("sends fast=false on the Grok Build agent when the catalog lists it", async () => {
-		const send = vi.fn(async (_text: string, _options?: { model?: unknown; onDelta?: (update: unknown) => void }) => ({
-			wait: async () => ({ status: "finished", result: "ok" }),
-			cancel: async () => undefined,
-		}));
+		const send = vi.fn(
+			async (
+				_text: string,
+				_options?: { model?: unknown; onDelta?: (update: unknown) => void },
+			) => ({
+				wait: async () => ({ status: "finished", result: "ok" }),
+				cancel: async () => undefined,
+			}),
+		);
 		finishedAgent(send);
 		const fastModel = listedModel({
 			id: "grok-4.7",
@@ -164,9 +196,11 @@ describe("streamGrokBuild", () => {
 			],
 		});
 
-		const selected = await streamGrokBuild(fastModel, transcript([
-			{ role: "user", content: "ping", timestamp: 1 },
-		]), { apiKey: "test-key", reasoning: "high" }).result();
+		const selected = await streamGrokBuild(
+			fastModel,
+			transcript([{ role: "user", content: "ping", timestamp: 1 }]),
+			{ apiKey: "test-key", reasoning: "high" },
+		).result();
 
 		expect(selected.stopReason).toBe("stop");
 		const selection = {
@@ -182,21 +216,58 @@ describe("streamGrokBuild", () => {
 
 	it("maps a text delta onto the assistant message", async () => {
 		sdk.create.mockResolvedValue({
-			send: vi.fn(async (_text: string, options: { onDelta: (args: { update: { type: "text-delta"; text: string } | { type: "model-call-completed"; modelCallId: string; usage: { inputTokens: number; outputTokens: number; cacheReadTokens: number; cacheWriteTokens: number } } }) => void }) => {
-				options.onDelta({ update: { type: "model-call-completed", modelCallId: "call-1", usage: { inputTokens: 1, outputTokens: 1, cacheReadTokens: 0, cacheWriteTokens: 0 } } });
-				options.onDelta({ update: { type: "text-delta", text: "pong" } });
-				return {
-					wait: async () => ({ status: "finished", result: "pong" }),
-					cancel: async () => undefined,
-				};
+			send: vi.fn(
+				async (
+					_text: string,
+					options: {
+						onDelta: (args: {
+							update:
+								| { type: "text-delta"; text: string }
+								| {
+										type: "model-call-completed";
+										modelCallId: string;
+										usage: {
+											inputTokens: number;
+											outputTokens: number;
+											cacheReadTokens: number;
+											cacheWriteTokens: number;
+										};
+								  };
+						}) => void;
+					},
+				) => {
+					options.onDelta({
+						update: {
+							type: "model-call-completed",
+							modelCallId: "call-1",
+							usage: { inputTokens: 1, outputTokens: 1, cacheReadTokens: 0, cacheWriteTokens: 0 },
+						},
+					});
+					options.onDelta({ update: { type: "text-delta", text: "pong" } });
+					return {
+						wait: async () => ({ status: "finished", result: "pong" }),
+						cancel: async () => undefined,
+					};
+				},
+			),
+			getUsage: async () => ({
+				usage: {
+					inputTokens: 1,
+					outputTokens: 1,
+					cacheReadTokens: 0,
+					cacheWriteTokens: 0,
+					totalTokens: 2,
+				},
+				runs: [],
 			}),
-			getUsage: async () => ({ usage: { inputTokens: 1, outputTokens: 1, cacheReadTokens: 0, cacheWriteTokens: 0, totalTokens: 2 }, runs: [] }),
 			[Symbol.asyncDispose]: async () => undefined,
 		});
 
-		const message = await streamGrokBuild(model, transcript([
-			{ role: "user", content: "ping", timestamp: 1 },
-		]), { apiKey: "test-key" }).result();
+		const message = await streamGrokBuild(
+			model,
+			transcript([{ role: "user", content: "ping", timestamp: 1 }]),
+			{ apiKey: "test-key" },
+		).result();
 
 		expect(message.stopReason).toBe("stop");
 		expect(message.content).toEqual([{ type: "text", text: "pong" }]);
@@ -206,30 +277,86 @@ describe("streamGrokBuild", () => {
 
 	it("sums every model call for spend and keeps the last call as context size", async () => {
 		sdk.create.mockResolvedValue({
-			send: vi.fn(async (_text: string, options: { onDelta: (args: { update: { type: "text-delta"; text: string } | { type: "model-call-completed"; modelCallId: string; usage: { inputTokens: number; outputTokens: number; cacheReadTokens: number; cacheWriteTokens: number } } }) => void }) => {
-				options.onDelta({ update: { type: "model-call-completed", modelCallId: "call-1", usage: { inputTokens: 1000, outputTokens: 10, cacheReadTokens: 400, cacheWriteTokens: 0 } } });
-				options.onDelta({ update: { type: "model-call-completed", modelCallId: "call-2", usage: { inputTokens: 1200, outputTokens: 20, cacheReadTokens: 500, cacheWriteTokens: 0 } } });
-				options.onDelta({ update: { type: "text-delta", text: "done" } });
-				return {
-					wait: async () => ({
-						status: "finished",
-						result: "done",
-						usage: { inputTokens: 908596, outputTokens: 16228, cacheReadTokens: 837248, cacheWriteTokens: 0, totalTokens: 924824 },
-					}),
-					cancel: async () => undefined,
-				};
-			}),
+			send: vi.fn(
+				async (
+					_text: string,
+					options: {
+						onDelta: (args: {
+							update:
+								| { type: "text-delta"; text: string }
+								| {
+										type: "model-call-completed";
+										modelCallId: string;
+										usage: {
+											inputTokens: number;
+											outputTokens: number;
+											cacheReadTokens: number;
+											cacheWriteTokens: number;
+										};
+								  };
+						}) => void;
+					},
+				) => {
+					options.onDelta({
+						update: {
+							type: "model-call-completed",
+							modelCallId: "call-1",
+							usage: {
+								inputTokens: 1000,
+								outputTokens: 10,
+								cacheReadTokens: 400,
+								cacheWriteTokens: 0,
+							},
+						},
+					});
+					options.onDelta({
+						update: {
+							type: "model-call-completed",
+							modelCallId: "call-2",
+							usage: {
+								inputTokens: 1200,
+								outputTokens: 20,
+								cacheReadTokens: 500,
+								cacheWriteTokens: 0,
+							},
+						},
+					});
+					options.onDelta({ update: { type: "text-delta", text: "done" } });
+					return {
+						wait: async () => ({
+							status: "finished",
+							result: "done",
+							usage: {
+								inputTokens: 908596,
+								outputTokens: 16228,
+								cacheReadTokens: 837248,
+								cacheWriteTokens: 0,
+								totalTokens: 924824,
+							},
+						}),
+						cancel: async () => undefined,
+					};
+				},
+			),
 			getUsage: async () => ({
-				usage: { inputTokens: 908596, outputTokens: 16228, cacheReadTokens: 837248, cacheWriteTokens: 0, totalTokens: 924824 },
+				usage: {
+					inputTokens: 908596,
+					outputTokens: 16228,
+					cacheReadTokens: 837248,
+					cacheWriteTokens: 0,
+					totalTokens: 924824,
+				},
 				cost: { rawCostCents: 50, chargedCents: 0 },
 				runs: [],
 			}),
 			[Symbol.asyncDispose]: async () => undefined,
 		});
 
-		const message = await streamGrokBuild(model, transcript([
-			{ role: "user", content: "ping", timestamp: 1 },
-		]), { apiKey: "test-key" }).result();
+		const message = await streamGrokBuild(
+			model,
+			transcript([{ role: "user", content: "ping", timestamp: 1 }]),
+			{ apiKey: "test-key" },
+		).result();
 
 		expect(message.usage.totalTokens).toBe(1220);
 		expect(message.usage.input).toBe(1300);
@@ -246,29 +373,58 @@ describe("streamGrokBuild", () => {
 			cost: { input: 2, output: 6, cacheRead: 0.5, cacheWrite: 0 },
 		};
 		sdk.create.mockResolvedValue({
-			send: vi.fn(async (_text: string, options: { onDelta: (args: { update: { type: "text-delta"; text: string } | { type: "model-call-completed"; modelCallId: string; usage: { inputTokens: number; outputTokens: number; cacheReadTokens: number; cacheWriteTokens: number; reasoningTokens?: number } } }) => void }) => {
-				options.onDelta({
-					update: {
-						type: "model-call-completed",
-						modelCallId: "call-1",
-						usage: { inputTokens: 3347, outputTokens: 17, cacheReadTokens: 1280, cacheWriteTokens: 0, reasoningTokens: 16 },
+			send: vi.fn(
+				async (
+					_text: string,
+					options: {
+						onDelta: (args: {
+							update:
+								| { type: "text-delta"; text: string }
+								| {
+										type: "model-call-completed";
+										modelCallId: string;
+										usage: {
+											inputTokens: number;
+											outputTokens: number;
+											cacheReadTokens: number;
+											cacheWriteTokens: number;
+											reasoningTokens?: number;
+										};
+								  };
+						}) => void;
 					},
-				});
-				options.onDelta({ update: { type: "text-delta", text: "pong" } });
-				return {
-					wait: async () => ({ status: "finished", result: "pong" }),
-					cancel: async () => undefined,
-				};
-			}),
+				) => {
+					options.onDelta({
+						update: {
+							type: "model-call-completed",
+							modelCallId: "call-1",
+							usage: {
+								inputTokens: 3347,
+								outputTokens: 17,
+								cacheReadTokens: 1280,
+								cacheWriteTokens: 0,
+								reasoningTokens: 16,
+							},
+						},
+					});
+					options.onDelta({ update: { type: "text-delta", text: "pong" } });
+					return {
+						wait: async () => ({ status: "finished", result: "pong" }),
+						cancel: async () => undefined,
+					};
+				},
+			),
 			getUsage: async () => {
 				throw new Error("[feature_unavailable] This feature is not available for your account");
 			},
 			[Symbol.asyncDispose]: async () => undefined,
 		});
 
-		const message = await streamGrokBuild(grok, transcript([
-			{ role: "user", content: "ping", timestamp: 1 },
-		]), { apiKey: "test-key" }).result();
+		const message = await streamGrokBuild(
+			grok,
+			transcript([{ role: "user", content: "ping", timestamp: 1 }]),
+			{ apiKey: "test-key" },
+		).result();
 
 		const total = (2 * 2067 + 6 * 17 + 0.5 * 1280) / 1_000_000;
 		expect(message.stopReason).toBe("stop");
@@ -286,36 +442,71 @@ describe("streamGrokBuild", () => {
 			cost: { input: 2, output: 6, cacheRead: 0.5, cacheWrite: 0 },
 		};
 		sdk.create.mockResolvedValue({
-			send: vi.fn(async (_text: string, options: { onDelta: (args: { update: { type: "text-delta"; text: string } | { type: "model-call-completed"; modelCallId: string; usage: { inputTokens: number; outputTokens: number; cacheReadTokens: number; cacheWriteTokens: number; reasoningTokens?: number } } }) => void }) => {
-				options.onDelta({
-					update: {
-						type: "model-call-completed",
-						modelCallId: "call-1",
-						usage: { inputTokens: 1000, outputTokens: 10, cacheReadTokens: 400, cacheWriteTokens: 0, reasoningTokens: 4 },
+			send: vi.fn(
+				async (
+					_text: string,
+					options: {
+						onDelta: (args: {
+							update:
+								| { type: "text-delta"; text: string }
+								| {
+										type: "model-call-completed";
+										modelCallId: string;
+										usage: {
+											inputTokens: number;
+											outputTokens: number;
+											cacheReadTokens: number;
+											cacheWriteTokens: number;
+											reasoningTokens?: number;
+										};
+								  };
+						}) => void;
 					},
-				});
-				options.onDelta({
-					update: {
-						type: "model-call-completed",
-						modelCallId: "call-2",
-						usage: { inputTokens: 1200, outputTokens: 20, cacheReadTokens: 500, cacheWriteTokens: 0, reasoningTokens: 6 },
-					},
-				});
-				options.onDelta({ update: { type: "text-delta", text: "done" } });
-				return {
-					wait: async () => ({ status: "finished", result: "done" }),
-					cancel: async () => undefined,
-				};
-			}),
+				) => {
+					options.onDelta({
+						update: {
+							type: "model-call-completed",
+							modelCallId: "call-1",
+							usage: {
+								inputTokens: 1000,
+								outputTokens: 10,
+								cacheReadTokens: 400,
+								cacheWriteTokens: 0,
+								reasoningTokens: 4,
+							},
+						},
+					});
+					options.onDelta({
+						update: {
+							type: "model-call-completed",
+							modelCallId: "call-2",
+							usage: {
+								inputTokens: 1200,
+								outputTokens: 20,
+								cacheReadTokens: 500,
+								cacheWriteTokens: 0,
+								reasoningTokens: 6,
+							},
+						},
+					});
+					options.onDelta({ update: { type: "text-delta", text: "done" } });
+					return {
+						wait: async () => ({ status: "finished", result: "done" }),
+						cancel: async () => undefined,
+					};
+				},
+			),
 			getUsage: async () => {
 				throw new Error("[feature_unavailable] This feature is not available for your account");
 			},
 			[Symbol.asyncDispose]: async () => undefined,
 		});
 
-		const message = await streamGrokBuild(grok, transcript([
-			{ role: "user", content: "ping", timestamp: 1 },
-		]), { apiKey: "test-key" }).result();
+		const message = await streamGrokBuild(
+			grok,
+			transcript([{ role: "user", content: "ping", timestamp: 1 }]),
+			{ apiKey: "test-key" },
+		).result();
 
 		const total = (2 * 1300 + 6 * 30 + 0.5 * 900) / 1_000_000;
 		expect(message.usage.input).toBe(1300);
@@ -335,25 +526,77 @@ describe("streamGrokBuild", () => {
 			cost: { input: 2, output: 6, cacheRead: 0.5, cacheWrite: 0 },
 		};
 		sdk.create.mockResolvedValue({
-			send: vi.fn(async (_text: string, options: { onDelta: (args: { update: { type: "text-delta"; text: string } | { type: "model-call-completed"; modelCallId: string; usage: { inputTokens: number; outputTokens: number; cacheReadTokens: number; cacheWriteTokens: number } } }) => void }) => {
-				options.onDelta({ update: { type: "model-call-completed", modelCallId: "call-1", usage: { inputTokens: 400_000, outputTokens: 10, cacheReadTokens: 350_000, cacheWriteTokens: 0 } } });
-				options.onDelta({ update: { type: "model-call-completed", modelCallId: "call-2", usage: { inputTokens: 400_000, outputTokens: 20, cacheReadTokens: 350_000, cacheWriteTokens: 0 } } });
-				options.onDelta({ update: { type: "text-delta", text: "done" } });
-				return { wait: async () => ({ status: "finished", result: "done" }), cancel: async () => undefined };
-			}),
+			send: vi.fn(
+				async (
+					_text: string,
+					options: {
+						onDelta: (args: {
+							update:
+								| { type: "text-delta"; text: string }
+								| {
+										type: "model-call-completed";
+										modelCallId: string;
+										usage: {
+											inputTokens: number;
+											outputTokens: number;
+											cacheReadTokens: number;
+											cacheWriteTokens: number;
+										};
+								  };
+						}) => void;
+					},
+				) => {
+					options.onDelta({
+						update: {
+							type: "model-call-completed",
+							modelCallId: "call-1",
+							usage: {
+								inputTokens: 400_000,
+								outputTokens: 10,
+								cacheReadTokens: 350_000,
+								cacheWriteTokens: 0,
+							},
+						},
+					});
+					options.onDelta({
+						update: {
+							type: "model-call-completed",
+							modelCallId: "call-2",
+							usage: {
+								inputTokens: 400_000,
+								outputTokens: 20,
+								cacheReadTokens: 350_000,
+								cacheWriteTokens: 0,
+							},
+						},
+					});
+					options.onDelta({ update: { type: "text-delta", text: "done" } });
+					return {
+						wait: async () => ({ status: "finished", result: "done" }),
+						cancel: async () => undefined,
+					};
+				},
+			),
 			getUsage: async () => {
 				throw new Error("billing unavailable");
 			},
 			[Symbol.asyncDispose]: async () => undefined,
 		});
 
-		const message = await streamGrokBuild(grok, transcript([
-			{ role: "user", content: "ping", timestamp: 1 },
-		]), { apiKey: "test-key" }).result();
+		const message = await streamGrokBuild(
+			grok,
+			transcript([{ role: "user", content: "ping", timestamp: 1 }]),
+			{ apiKey: "test-key" },
+		).result();
 
 		const spend = (2 * 100_000 + 6 * 30 + 0.5 * 700_000) / 1_000_000;
 		expect(message.usage.cost.total).toBeCloseTo(spend, 10);
-		const appended: { input: number; output: number; cacheRead: number; cost: { total: number } }[] = [];
+		const appended: {
+			input: number;
+			output: number;
+			cacheRead: number;
+			cost: { total: number };
+		}[] = [];
 		appendEarlierGrokBuildCalls(message, (_kind, _provider, _model, usage) => {
 			appended.push(usage);
 		});
@@ -370,21 +613,68 @@ describe("streamGrokBuild", () => {
 	it("reports a prompt past the window when the last call does not fit", async () => {
 		const grok = { ...model, contextWindow: 500_000 };
 		sdk.create.mockResolvedValue({
-			send: vi.fn(async (_text: string, options: { onDelta: (args: { update: { type: "text-delta"; text: string } | { type: "model-call-completed"; modelCallId: string; usage: { inputTokens: number; outputTokens: number; cacheReadTokens: number; cacheWriteTokens: number } } }) => void }) => {
-				options.onDelta({ update: { type: "model-call-completed", modelCallId: "call-1", usage: { inputTokens: 600_000, outputTokens: 10, cacheReadTokens: 100_000, cacheWriteTokens: 0 } } });
-				options.onDelta({ update: { type: "model-call-completed", modelCallId: "call-2", usage: { inputTokens: 600_000, outputTokens: 10, cacheReadTokens: 100_000, cacheWriteTokens: 0 } } });
-				options.onDelta({ update: { type: "text-delta", text: "done" } });
-				return { wait: async () => ({ status: "finished", result: "done" }), cancel: async () => undefined };
-			}),
+			send: vi.fn(
+				async (
+					_text: string,
+					options: {
+						onDelta: (args: {
+							update:
+								| { type: "text-delta"; text: string }
+								| {
+										type: "model-call-completed";
+										modelCallId: string;
+										usage: {
+											inputTokens: number;
+											outputTokens: number;
+											cacheReadTokens: number;
+											cacheWriteTokens: number;
+										};
+								  };
+						}) => void;
+					},
+				) => {
+					options.onDelta({
+						update: {
+							type: "model-call-completed",
+							modelCallId: "call-1",
+							usage: {
+								inputTokens: 600_000,
+								outputTokens: 10,
+								cacheReadTokens: 100_000,
+								cacheWriteTokens: 0,
+							},
+						},
+					});
+					options.onDelta({
+						update: {
+							type: "model-call-completed",
+							modelCallId: "call-2",
+							usage: {
+								inputTokens: 600_000,
+								outputTokens: 10,
+								cacheReadTokens: 100_000,
+								cacheWriteTokens: 0,
+							},
+						},
+					});
+					options.onDelta({ update: { type: "text-delta", text: "done" } });
+					return {
+						wait: async () => ({ status: "finished", result: "done" }),
+						cancel: async () => undefined,
+					};
+				},
+			),
 			getUsage: async () => {
 				throw new Error("billing unavailable");
 			},
 			[Symbol.asyncDispose]: async () => undefined,
 		});
 
-		const message = await streamGrokBuild(grok, transcript([
-			{ role: "user", content: "ping", timestamp: 1 },
-		]), { apiKey: "test-key" }).result();
+		const message = await streamGrokBuild(
+			grok,
+			transcript([{ role: "user", content: "ping", timestamp: 1 }]),
+			{ apiKey: "test-key" },
+		).result();
 
 		const appended: { input: number; cacheRead: number }[] = [];
 		appendEarlierGrokBuildCalls(message, (_kind, _provider, _model, usage) => {
@@ -409,13 +699,24 @@ describe("streamGrokBuild", () => {
 				},
 				cancel: () => Promise.reject(new Error("store failed")),
 			})),
-			getUsage: async () => ({ usage: { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, totalTokens: 0 }, runs: [] }),
+			getUsage: async () => ({
+				usage: {
+					inputTokens: 0,
+					outputTokens: 0,
+					cacheReadTokens: 0,
+					cacheWriteTokens: 0,
+					totalTokens: 0,
+				},
+				runs: [],
+			}),
 			[Symbol.asyncDispose]: async () => undefined,
 		});
 
-		const pending = streamGrokBuild(model, transcript([
-			{ role: "user", content: "ping", timestamp: 1 },
-		]), { apiKey: "test-key", signal: controller.signal }).result();
+		const pending = streamGrokBuild(
+			model,
+			transcript([{ role: "user", content: "ping", timestamp: 1 }]),
+			{ apiKey: "test-key", signal: controller.signal },
+		).result();
 		await waitStarted;
 		controller.abort();
 		const message = await pending;
@@ -446,9 +747,11 @@ describe("streamGrokBuild", () => {
 	it("removes the API key from a failed run", async () => {
 		const apiKey = "sk-test-secret";
 		sdk.create.mockRejectedValue(new Error(`rejected ${apiKey}`));
-		const message = await streamGrokBuild(model, transcript([
-			{ role: "user", content: "ping", timestamp: 1 },
-		]), { apiKey }).result();
+		const message = await streamGrokBuild(
+			model,
+			transcript([{ role: "user", content: "ping", timestamp: 1 }]),
+			{ apiKey },
+		).result();
 		expect(message.stopReason).toBe("error");
 		expect(message.errorMessage).toContain("[redacted]");
 		expect(message.errorMessage).not.toContain(apiKey);
@@ -474,7 +777,11 @@ describe("streamGrokBuild", () => {
 		cacheWriteTokens: number;
 	};
 
-	function callUsage(input: number, output: number, extra?: { cacheRead?: number; cacheWrite?: number }): CallUsage {
+	function callUsage(
+		input: number,
+		output: number,
+		extra?: { cacheRead?: number; cacheWrite?: number },
+	): CallUsage {
 		return {
 			inputTokens: input,
 			outputTokens: output,
@@ -493,46 +800,73 @@ describe("streamGrokBuild", () => {
 		let sent = 0;
 		let billed = 0;
 		sdk.create.mockResolvedValue({
-			send: vi.fn(async (_text: string, options: {
-				onDelta: (args: {
-					update: { type: "text-delta"; text: string } | { type: "model-call-completed"; modelCallId: string; usage: CallUsage };
-				}) => void;
-				local?: {
-					customTools?: {
-						read?: {
-							execute: (args: { path: string }, context: { toolCallId: string }) => Promise<unknown>;
+			send: vi.fn(
+				async (
+					_text: string,
+					options: {
+						onDelta: (args: {
+							update:
+								| { type: "text-delta"; text: string }
+								| { type: "model-call-completed"; modelCallId: string; usage: CallUsage };
+						}) => void;
+						local?: {
+							customTools?: {
+								read?: {
+									execute: (
+										args: { path: string },
+										context: { toolCallId: string },
+									) => Promise<unknown>;
+								};
+							};
 						};
-					};
-				};
-			}) => {
-				sent += 1;
-				if (sent === 1) {
-					options.onDelta({ update: { type: "model-call-completed", modelCallId: "call-1", usage: script.first } });
-					const execute = options.local?.customTools?.read?.execute;
-					if (!execute) throw new Error("expected a read custom tool");
-					const toolResult = execute({ path: "README.org" }, { toolCallId: "call-1" });
+					},
+				) => {
+					sent += 1;
+					if (sent === 1) {
+						options.onDelta({
+							update: { type: "model-call-completed", modelCallId: "call-1", usage: script.first },
+						});
+						const execute = options.local?.customTools?.read?.execute;
+						if (!execute) throw new Error("expected a read custom tool");
+						const toolResult = execute({ path: "README.org" }, { toolCallId: "call-1" });
+						return {
+							wait: () =>
+								toolResult.then(() => {
+									options.onDelta({
+										update: {
+											type: "model-call-completed",
+											modelCallId: "call-2",
+											usage: script.afterTool,
+										},
+									});
+									return { status: "finished" as const, result: "done" };
+								}),
+							cancel: async () => undefined,
+						};
+					}
+					const later = script.later ?? callUsage(0, 0);
+					options.onDelta({
+						update: { type: "model-call-completed", modelCallId: "call-3", usage: later },
+					});
+					options.onDelta({ update: { type: "text-delta", text: "done" } });
 					return {
-						wait: () => toolResult.then(() => {
-							options.onDelta({ update: { type: "model-call-completed", modelCallId: "call-2", usage: script.afterTool } });
-							return { status: "finished" as const, result: "done" };
-						}),
+						wait: async () => ({ status: "finished" as const, result: "done" }),
 						cancel: async () => undefined,
 					};
-				}
-				const later = script.later ?? callUsage(0, 0);
-				options.onDelta({ update: { type: "model-call-completed", modelCallId: "call-3", usage: later } });
-				options.onDelta({ update: { type: "text-delta", text: "done" } });
-				return {
-					wait: async () => ({ status: "finished" as const, result: "done" }),
-					cancel: async () => undefined,
-				};
-			}),
+				},
+			),
 			getUsage: async () => {
 				const bill = script.bills[billed] ?? "unavailable";
 				billed += 1;
 				if (bill === "unavailable") throw new Error("billing unavailable");
 				return {
-					usage: { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, totalTokens: 0 },
+					usage: {
+						inputTokens: 0,
+						outputTokens: 0,
+						cacheReadTokens: 0,
+						cacheWriteTokens: 0,
+						totalTokens: 0,
+					},
 					cost: { rawCostCents: bill, chargedCents: 0 },
 					runs: [],
 				};
@@ -542,30 +876,36 @@ describe("streamGrokBuild", () => {
 	}
 
 	async function pingThenNotes() {
-		const step = await streamGrokBuild(grok47, transcript([
-			{ role: "user", content: "ping", timestamp: 1 },
-		]), { apiKey: "test-key" }).result();
-		const reply = await streamGrokBuild(grok47, transcript([
-			{ role: "user", content: "ping", timestamp: 1 },
-			{
-				role: "assistant",
-				content: step.content,
-				api: "grok-build-sdk",
-				provider: "grok-build",
-				model: grok47.id,
-				usage: step.usage,
-				stopReason: "toolUse",
-				timestamp: 2,
-			},
-			{
-				role: "toolResult",
-				toolCallId: "call-1",
-				toolName: "read",
-				content: [{ type: "text", text: "notes body" }],
-				isError: false,
-				timestamp: 3,
-			},
-		]), { apiKey: "test-key" }).result();
+		const step = await streamGrokBuild(
+			grok47,
+			transcript([{ role: "user", content: "ping", timestamp: 1 }]),
+			{ apiKey: "test-key" },
+		).result();
+		const reply = await streamGrokBuild(
+			grok47,
+			transcript([
+				{ role: "user", content: "ping", timestamp: 1 },
+				{
+					role: "assistant",
+					content: step.content,
+					api: "grok-build-sdk",
+					provider: "grok-build",
+					model: grok47.id,
+					usage: step.usage,
+					stopReason: "toolUse",
+					timestamp: 2,
+				},
+				{
+					role: "toolResult",
+					toolCallId: "call-1",
+					toolName: "read",
+					content: [{ type: "text", text: "notes body" }],
+					isError: false,
+					timestamp: 3,
+				},
+			]),
+			{ apiKey: "test-key" },
+		).result();
 		return { step, reply };
 	}
 
@@ -604,38 +944,42 @@ describe("streamGrokBuild", () => {
 			bills: ["unavailable", 150],
 		});
 		const { step, reply } = await pingThenNotes();
-		const again = await streamGrokBuild(grok47, transcript([
-			{ role: "user", content: "ping", timestamp: 1 },
-			{
-				role: "assistant",
-				content: step.content,
-				api: "grok-build-sdk",
-				provider: "grok-build",
-				model: grok47.id,
-				usage: step.usage,
-				stopReason: "toolUse",
-				timestamp: 2,
-			},
-			{
-				role: "toolResult",
-				toolCallId: "call-1",
-				toolName: "read",
-				content: [{ type: "text", text: "notes body" }],
-				isError: false,
-				timestamp: 3,
-			},
-			{
-				role: "assistant",
-				content: reply.content,
-				api: "grok-build-sdk",
-				provider: "grok-build",
-				model: grok47.id,
-				usage: reply.usage,
-				stopReason: "stop",
-				timestamp: 4,
-			},
-			{ role: "user", content: "1", timestamp: 5 },
-		]), { apiKey: "test-key" }).result();
+		const again = await streamGrokBuild(
+			grok47,
+			transcript([
+				{ role: "user", content: "ping", timestamp: 1 },
+				{
+					role: "assistant",
+					content: step.content,
+					api: "grok-build-sdk",
+					provider: "grok-build",
+					model: grok47.id,
+					usage: step.usage,
+					stopReason: "toolUse",
+					timestamp: 2,
+				},
+				{
+					role: "toolResult",
+					toolCallId: "call-1",
+					toolName: "read",
+					content: [{ type: "text", text: "notes body" }],
+					isError: false,
+					timestamp: 3,
+				},
+				{
+					role: "assistant",
+					content: reply.content,
+					api: "grok-build-sdk",
+					provider: "grok-build",
+					model: grok47.id,
+					usage: reply.usage,
+					stopReason: "stop",
+					timestamp: 4,
+				},
+				{ role: "user", content: "1", timestamp: 5 },
+			]),
+			{ apiKey: "test-key" },
+		).result();
 
 		const session = step.usage.cost.total + reply.usage.cost.total + again.usage.cost.total;
 		expect(session, "session footer").toBeCloseTo(1.5, 8);
@@ -649,37 +993,46 @@ describe("streamGrokBuild", () => {
 
 	it("prices cache tokens that are not inside the input count", async () => {
 		sdk.create.mockResolvedValue({
-			send: vi.fn(async (_text: string, options: {
-				onDelta: (args: {
-					update: { type: "text-delta"; text: string } | {
-						type: "model-call-completed";
-						modelCallId: string;
-						usage: CallUsage;
-					};
-				}) => void;
-			}) => {
-				options.onDelta({
-					update: {
-						type: "model-call-completed",
-						modelCallId: "call-1",
-						usage: callUsage(0, 2, { cacheRead: 5, cacheWrite: 5 }),
+			send: vi.fn(
+				async (
+					_text: string,
+					options: {
+						onDelta: (args: {
+							update:
+								| { type: "text-delta"; text: string }
+								| {
+										type: "model-call-completed";
+										modelCallId: string;
+										usage: CallUsage;
+								  };
+						}) => void;
 					},
-				});
-				options.onDelta({ update: { type: "text-delta", text: "done" } });
-				return {
-					wait: async () => ({ status: "finished" as const, result: "done" }),
-					cancel: async () => undefined,
-				};
-			}),
+				) => {
+					options.onDelta({
+						update: {
+							type: "model-call-completed",
+							modelCallId: "call-1",
+							usage: callUsage(0, 2, { cacheRead: 5, cacheWrite: 5 }),
+						},
+					});
+					options.onDelta({ update: { type: "text-delta", text: "done" } });
+					return {
+						wait: async () => ({ status: "finished" as const, result: "done" }),
+						cancel: async () => undefined,
+					};
+				},
+			),
 			getUsage: async () => {
 				throw new Error("billing unavailable");
 			},
 			[Symbol.asyncDispose]: async () => undefined,
 		});
 
-		const message = await streamGrokBuild(grok47, transcript([
-			{ role: "user", content: "ping", timestamp: 1 },
-		]), { apiKey: "test-key" }).result();
+		const message = await streamGrokBuild(
+			grok47,
+			transcript([{ role: "user", content: "ping", timestamp: 1 }]),
+			{ apiKey: "test-key" },
+		).result();
 
 		const cost = (15 * 2 + 0.3 * 5 + 3.75 * 5) / 1_000_000;
 		expect(message.usage.cost.total, "cache above input").toBeCloseTo(cost, 8);
@@ -694,24 +1047,43 @@ describe("streamGrokBuild", () => {
 		let sent = 0;
 		let billed = 0;
 		sdk.create.mockResolvedValue({
-			send: vi.fn(async (_text: string, options: {
-				onDelta: (args: {
-					update: { type: "text-delta"; text: string } | { type: "model-call-completed"; modelCallId: string; usage: CallUsage };
-				}) => void;
-			}) => {
-				sent += 1;
-				options.onDelta({ update: { type: "model-call-completed", modelCallId: `call-${String(sent)}`, usage: callUsage(10, 0) } });
-				options.onDelta({ update: { type: "text-delta", text: "done" } });
-				return {
-					wait: async () => ({ status: "finished" as const, result: "done" }),
-					cancel: async () => undefined,
-				};
-			}),
+			send: vi.fn(
+				async (
+					_text: string,
+					options: {
+						onDelta: (args: {
+							update:
+								| { type: "text-delta"; text: string }
+								| { type: "model-call-completed"; modelCallId: string; usage: CallUsage };
+						}) => void;
+					},
+				) => {
+					sent += 1;
+					options.onDelta({
+						update: {
+							type: "model-call-completed",
+							modelCallId: `call-${String(sent)}`,
+							usage: callUsage(10, 0),
+						},
+					});
+					options.onDelta({ update: { type: "text-delta", text: "done" } });
+					return {
+						wait: async () => ({ status: "finished" as const, result: "done" }),
+						cancel: async () => undefined,
+					};
+				},
+			),
 			getUsage: async () => {
 				const rawCents = bills[billed] ?? 180;
 				billed += 1;
 				return {
-					usage: { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, totalTokens: 0 },
+					usage: {
+						inputTokens: 0,
+						outputTokens: 0,
+						cacheReadTokens: 0,
+						cacheWriteTokens: 0,
+						totalTokens: 0,
+					},
 					cost: { rawCostCents: rawCents, chargedCents: 0 },
 					runs: [],
 				};
@@ -719,20 +1091,25 @@ describe("streamGrokBuild", () => {
 			[Symbol.asyncDispose]: async () => undefined,
 		});
 
-		const turns: Array<{ role: "user"; content: string; timestamp: number } | {
-			role: "assistant";
-			content: Awaited<ReturnType<ReturnType<typeof streamGrokBuild>["result"]>>["content"];
-			api: "grok-build-sdk";
-			provider: "grok-build";
-			model: string;
-			usage: Awaited<ReturnType<ReturnType<typeof streamGrokBuild>["result"]>>["usage"];
-			stopReason: "stop";
-			timestamp: number;
-		}> = [{ role: "user", content: "ping", timestamp: 1 }];
+		const turns: Array<
+			| { role: "user"; content: string; timestamp: number }
+			| {
+					role: "assistant";
+					content: Awaited<ReturnType<ReturnType<typeof streamGrokBuild>["result"]>>["content"];
+					api: "grok-build-sdk";
+					provider: "grok-build";
+					model: string;
+					usage: Awaited<ReturnType<ReturnType<typeof streamGrokBuild>["result"]>>["usage"];
+					stopReason: "stop";
+					timestamp: number;
+			  }
+		> = [{ role: "user", content: "ping", timestamp: 1 }];
 		const totals: number[] = [];
 		for (const text of ["", "1", "2"]) {
 			if (text) turns.push({ role: "user", content: text, timestamp: turns.length + 1 });
-			const message = await streamGrokBuild(grok47, transcript(turns), { apiKey: "test-key" }).result();
+			const message = await streamGrokBuild(grok47, transcript(turns), {
+				apiKey: "test-key",
+			}).result();
 			totals.push(message.usage.cost.total);
 			turns.push({
 				role: "assistant",
@@ -752,38 +1129,65 @@ describe("streamGrokBuild", () => {
 	it("replaces the catalog estimate when the provider cost is zero", async () => {
 		let sent = 0;
 		sdk.create.mockResolvedValue({
-			send: vi.fn(async (_text: string, options: {
-				onDelta: (args: { update: { type: "text-delta"; text: string } | { type: "model-call-completed"; modelCallId: string; usage: CallUsage } }) => void;
-			}) => {
-				sent += 1;
-				options.onDelta({
-					update: { type: "model-call-completed", modelCallId: `call-${String(sent)}`, usage: callUsage(1_000_000, 0) },
-				});
-				options.onDelta({ update: { type: "text-delta", text: "done" } });
-				return { wait: async () => ({ status: "finished" as const, result: "done" }), cancel: async () => undefined };
-			}),
+			send: vi.fn(
+				async (
+					_text: string,
+					options: {
+						onDelta: (args: {
+							update:
+								| { type: "text-delta"; text: string }
+								| { type: "model-call-completed"; modelCallId: string; usage: CallUsage };
+						}) => void;
+					},
+				) => {
+					sent += 1;
+					options.onDelta({
+						update: {
+							type: "model-call-completed",
+							modelCallId: `call-${String(sent)}`,
+							usage: callUsage(1_000_000, 0),
+						},
+					});
+					options.onDelta({ update: { type: "text-delta", text: "done" } });
+					return {
+						wait: async () => ({ status: "finished" as const, result: "done" }),
+						cancel: async () => undefined,
+					};
+				},
+			),
 			getUsage: async () => ({
-				usage: { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, totalTokens: 0 },
+				usage: {
+					inputTokens: 0,
+					outputTokens: 0,
+					cacheReadTokens: 0,
+					cacheWriteTokens: 0,
+					totalTokens: 0,
+				},
 				cost: { rawCostCents: 0, chargedCents: 0 },
 				runs: [],
 			}),
 			[Symbol.asyncDispose]: async () => undefined,
 		});
 
-		const turns: Array<{ role: "user"; content: string; timestamp: number } | {
-			role: "assistant";
-			content: Awaited<ReturnType<ReturnType<typeof streamGrokBuild>["result"]>>["content"];
-			api: "grok-build-sdk";
-			provider: "grok-build";
-			model: string;
-			usage: Awaited<ReturnType<ReturnType<typeof streamGrokBuild>["result"]>>["usage"];
-			stopReason: "stop";
-			timestamp: number;
-		}> = [{ role: "user", content: "ping", timestamp: 1 }];
+		const turns: Array<
+			| { role: "user"; content: string; timestamp: number }
+			| {
+					role: "assistant";
+					content: Awaited<ReturnType<ReturnType<typeof streamGrokBuild>["result"]>>["content"];
+					api: "grok-build-sdk";
+					provider: "grok-build";
+					model: string;
+					usage: Awaited<ReturnType<ReturnType<typeof streamGrokBuild>["result"]>>["usage"];
+					stopReason: "stop";
+					timestamp: number;
+			  }
+		> = [{ role: "user", content: "ping", timestamp: 1 }];
 		const totals: number[] = [];
 		for (const text of ["", "again"]) {
 			if (text) turns.push({ role: "user", content: text, timestamp: turns.length + 1 });
-			const message = await streamGrokBuild(grok47, transcript(turns), { apiKey: "test-key" }).result();
+			const message = await streamGrokBuild(grok47, transcript(turns), {
+				apiKey: "test-key",
+			}).result();
 			expect(message.usage.cost.totalFromProvider).toBe(true);
 			totals.push(message.usage.cost.total);
 			turns.push({
@@ -797,7 +1201,10 @@ describe("streamGrokBuild", () => {
 				timestamp: turns.length + 1,
 			});
 		}
-		expect(totals.reduce((sum, value) => sum + value, 0), "session footer").toBeCloseTo(0, 8);
+		expect(
+			totals.reduce((sum, value) => sum + value, 0),
+			"session footer",
+		).toBeCloseTo(0, 8);
 	});
 
 	it("does not subtract a disposed agent's catalog dollars from the next agent's bill", async () => {
@@ -805,25 +1212,43 @@ describe("streamGrokBuild", () => {
 		let sent = 0;
 		let billed = 0;
 		sdk.create.mockResolvedValue({
-			send: vi.fn(async (_text: string, options: {
-				onDelta: (args: { update: { type: "text-delta"; text: string } | { type: "model-call-completed"; modelCallId: string; usage: CallUsage } }) => void;
-			}) => {
-				sent += 1;
-				options.onDelta({
-					update: {
-						type: "model-call-completed",
-						modelCallId: `call-${String(sent)}`,
-						usage: sent === 1 ? callUsage(1_000_000, 0) : callUsage(10, 0),
+			send: vi.fn(
+				async (
+					_text: string,
+					options: {
+						onDelta: (args: {
+							update:
+								| { type: "text-delta"; text: string }
+								| { type: "model-call-completed"; modelCallId: string; usage: CallUsage };
+						}) => void;
 					},
-				});
-				options.onDelta({ update: { type: "text-delta", text: "done" } });
-				return { wait: async () => ({ status: "finished" as const, result: "done" }), cancel: async () => undefined };
-			}),
+				) => {
+					sent += 1;
+					options.onDelta({
+						update: {
+							type: "model-call-completed",
+							modelCallId: `call-${String(sent)}`,
+							usage: sent === 1 ? callUsage(1_000_000, 0) : callUsage(10, 0),
+						},
+					});
+					options.onDelta({ update: { type: "text-delta", text: "done" } });
+					return {
+						wait: async () => ({ status: "finished" as const, result: "done" }),
+						cancel: async () => undefined,
+					};
+				},
+			),
 			getUsage: async () => {
 				billed += 1;
 				if (billed === 1) throw new Error("billing unavailable");
 				return {
-					usage: { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, totalTokens: 0 },
+					usage: {
+						inputTokens: 0,
+						outputTokens: 0,
+						cacheReadTokens: 0,
+						cacheWriteTokens: 0,
+						totalTokens: 0,
+					},
 					cost: { rawCostCents: 20, chargedCents: 0 },
 					runs: [],
 				};
@@ -831,25 +1256,31 @@ describe("streamGrokBuild", () => {
 			[Symbol.asyncDispose]: async () => undefined,
 		});
 
-		const first = await streamGrokBuild(grok47, transcript([
-			{ role: "user", content: "ping", timestamp: 1 },
-		]), { apiKey: "test-key" }).result();
+		const first = await streamGrokBuild(
+			grok47,
+			transcript([{ role: "user", content: "ping", timestamp: 1 }]),
+			{ apiKey: "test-key" },
+		).result();
 		expect(first.usage.cost.total, "first agent's catalog estimate").toBeCloseTo(3, 8);
 
-		const second = await streamGrokBuild(grokB, transcript([
-			{ role: "user", content: "ping", timestamp: 1 },
-			{
-				role: "assistant",
-				content: first.content,
-				api: "grok-build-sdk",
-				provider: "grok-build",
-				model: grok47.id,
-				usage: first.usage,
-				stopReason: "stop",
-				timestamp: 2,
-			},
-			{ role: "user", content: "two", timestamp: 3 },
-		]), { apiKey: "test-key" }).result();
+		const second = await streamGrokBuild(
+			grokB,
+			transcript([
+				{ role: "user", content: "ping", timestamp: 1 },
+				{
+					role: "assistant",
+					content: first.content,
+					api: "grok-build-sdk",
+					provider: "grok-build",
+					model: grok47.id,
+					usage: first.usage,
+					stopReason: "stop",
+					timestamp: 2,
+				},
+				{ role: "user", content: "two", timestamp: 3 },
+			]),
+			{ apiKey: "test-key" },
+		).result();
 		expect(second.usage.cost.total, "next agent's bill").toBeCloseTo(0.2, 8);
 		expect(first.usage.cost.total + second.usage.cost.total, "session footer").toBeCloseTo(3.2, 8);
 	});
@@ -859,25 +1290,43 @@ describe("streamGrokBuild", () => {
 		let sent = 0;
 		let billed = 0;
 		sdk.create.mockResolvedValue({
-			send: vi.fn(async (_text: string, options: {
-				onDelta: (args: { update: { type: "text-delta"; text: string } | { type: "model-call-completed"; modelCallId: string; usage: CallUsage } }) => void;
-			}) => {
-				sent += 1;
-				options.onDelta({
-					update: {
-						type: "model-call-completed",
-						modelCallId: `call-${String(sent)}`,
-						usage: sent === 1 ? callUsage(1_000_000, 0) : callUsage(10, 0),
+			send: vi.fn(
+				async (
+					_text: string,
+					options: {
+						onDelta: (args: {
+							update:
+								| { type: "text-delta"; text: string }
+								| { type: "model-call-completed"; modelCallId: string; usage: CallUsage };
+						}) => void;
 					},
-				});
-				options.onDelta({ update: { type: "text-delta", text: "done" } });
-				return { wait: async () => ({ status: "finished" as const, result: "done" }), cancel: async () => undefined };
-			}),
+				) => {
+					sent += 1;
+					options.onDelta({
+						update: {
+							type: "model-call-completed",
+							modelCallId: `call-${String(sent)}`,
+							usage: sent === 1 ? callUsage(1_000_000, 0) : callUsage(10, 0),
+						},
+					});
+					options.onDelta({ update: { type: "text-delta", text: "done" } });
+					return {
+						wait: async () => ({ status: "finished" as const, result: "done" }),
+						cancel: async () => undefined,
+					};
+				},
+			),
 			getUsage: async () => {
 				billed += 1;
 				if (billed === 1) throw new Error("billing unavailable");
 				return {
-					usage: { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, totalTokens: 0 },
+					usage: {
+						inputTokens: 0,
+						outputTokens: 0,
+						cacheReadTokens: 0,
+						cacheWriteTokens: 0,
+						totalTokens: 0,
+					},
 					cost: { rawCostCents: 0, chargedCents: 0 },
 					runs: [],
 				};
@@ -885,25 +1334,31 @@ describe("streamGrokBuild", () => {
 			[Symbol.asyncDispose]: async () => undefined,
 		});
 
-		const first = await streamGrokBuild(grok47, transcript([
-			{ role: "user", content: "ping", timestamp: 1 },
-		]), { apiKey: "test-key" }).result();
+		const first = await streamGrokBuild(
+			grok47,
+			transcript([{ role: "user", content: "ping", timestamp: 1 }]),
+			{ apiKey: "test-key" },
+		).result();
 		expect(first.usage.cost.total, "first agent's catalog estimate").toBeCloseTo(3, 8);
 
-		const second = await streamGrokBuild(grokB, transcript([
-			{ role: "user", content: "ping", timestamp: 1 },
-			{
-				role: "assistant",
-				content: first.content,
-				api: "grok-build-sdk",
-				provider: "grok-build",
-				model: grok47.id,
-				usage: first.usage,
-				stopReason: "stop",
-				timestamp: 2,
-			},
-			{ role: "user", content: "two", timestamp: 3 },
-		]), { apiKey: "test-key" }).result();
+		const second = await streamGrokBuild(
+			grokB,
+			transcript([
+				{ role: "user", content: "ping", timestamp: 1 },
+				{
+					role: "assistant",
+					content: first.content,
+					api: "grok-build-sdk",
+					provider: "grok-build",
+					model: grok47.id,
+					usage: first.usage,
+					stopReason: "stop",
+					timestamp: 2,
+				},
+				{ role: "user", content: "two", timestamp: 3 },
+			]),
+			{ apiKey: "test-key" },
+		).result();
 		expect(second.usage.cost.totalFromProvider).toBe(true);
 		expect(first.usage.cost.total + second.usage.cost.total, "session footer").toBeCloseTo(0, 8);
 	});
@@ -914,20 +1369,32 @@ describe("streamGrokBuild", () => {
 		let getUsageStarted = false;
 		let releaseFirstBill: (value: unknown) => void = () => undefined;
 		sdk.create.mockResolvedValue({
-			send: vi.fn(async (_text: string, options: {
-				onDelta: (args: { update: { type: "text-delta"; text: string } | { type: "model-call-completed"; modelCallId: string; usage: CallUsage } }) => void;
-			}) => {
-				sent += 1;
-				options.onDelta({
-					update: {
-						type: "model-call-completed",
-						modelCallId: `call-${String(sent)}`,
-						usage: sent === 1 ? callUsage(1_000_000, 0) : callUsage(10, 0),
+			send: vi.fn(
+				async (
+					_text: string,
+					options: {
+						onDelta: (args: {
+							update:
+								| { type: "text-delta"; text: string }
+								| { type: "model-call-completed"; modelCallId: string; usage: CallUsage };
+						}) => void;
 					},
-				});
-				options.onDelta({ update: { type: "text-delta", text: "done" } });
-				return { wait: async () => ({ status: "finished" as const, result: "done" }), cancel: async () => undefined };
-			}),
+				) => {
+					sent += 1;
+					options.onDelta({
+						update: {
+							type: "model-call-completed",
+							modelCallId: `call-${String(sent)}`,
+							usage: sent === 1 ? callUsage(1_000_000, 0) : callUsage(10, 0),
+						},
+					});
+					options.onDelta({ update: { type: "text-delta", text: "done" } });
+					return {
+						wait: async () => ({ status: "finished" as const, result: "done" }),
+						cancel: async () => undefined,
+					};
+				},
+			),
 			getUsage: async () => {
 				billed += 1;
 				if (billed === 1) {
@@ -937,7 +1404,13 @@ describe("streamGrokBuild", () => {
 					});
 				}
 				return {
-					usage: { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, totalTokens: 0 },
+					usage: {
+						inputTokens: 0,
+						outputTokens: 0,
+						cacheReadTokens: 0,
+						cacheWriteTokens: 0,
+						totalTokens: 0,
+					},
 					cost: { rawCostCents: 25, chargedCents: 0 },
 					runs: [],
 				};
@@ -946,35 +1419,47 @@ describe("streamGrokBuild", () => {
 		});
 
 		const controller = new AbortController();
-		const firstResult = streamGrokBuild(grok47, transcript([
-			{ role: "user", content: "ping", timestamp: 1 },
-		]), { apiKey: "test-key", signal: controller.signal }).result();
+		const firstResult = streamGrokBuild(
+			grok47,
+			transcript([{ role: "user", content: "ping", timestamp: 1 }]),
+			{ apiKey: "test-key", signal: controller.signal },
+		).result();
 		while (!getUsageStarted) await new Promise((resolve) => setTimeout(resolve, 5));
 		controller.abort();
 		const first = await firstResult;
 		expect(first.stopReason).toBe("aborted");
 		expect(first.usage.cost.total, "aborted step keeps its catalog estimate").toBeCloseTo(3, 8);
 		releaseFirstBill({
-			usage: { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, totalTokens: 0 },
+			usage: {
+				inputTokens: 0,
+				outputTokens: 0,
+				cacheReadTokens: 0,
+				cacheWriteTokens: 0,
+				totalTokens: 0,
+			},
 			cost: { rawCostCents: 20, chargedCents: 0 },
 			runs: [],
 		});
 		await new Promise((resolve) => setTimeout(resolve, 20));
 
-		const second = await streamGrokBuild(grok47, transcript([
-			{ role: "user", content: "ping", timestamp: 1 },
-			{
-				role: "assistant",
-				content: first.content,
-				api: "grok-build-sdk",
-				provider: "grok-build",
-				model: grok47.id,
-				usage: first.usage,
-				stopReason: "aborted",
-				timestamp: 2,
-			},
-			{ role: "user", content: "two", timestamp: 3 },
-		]), { apiKey: "test-key" }).result();
+		const second = await streamGrokBuild(
+			grok47,
+			transcript([
+				{ role: "user", content: "ping", timestamp: 1 },
+				{
+					role: "assistant",
+					content: first.content,
+					api: "grok-build-sdk",
+					provider: "grok-build",
+					model: grok47.id,
+					usage: first.usage,
+					stopReason: "aborted",
+					timestamp: 2,
+				},
+				{ role: "user", content: "two", timestamp: 3 },
+			]),
+			{ apiKey: "test-key" },
+		).result();
 		expect(first.usage.cost.total + second.usage.cost.total, "session footer").toBeCloseTo(0.25, 8);
 	});
 });

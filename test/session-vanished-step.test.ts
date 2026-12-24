@@ -30,8 +30,22 @@ import { TURN_DEADLINE_MS, setGrokBuildTurnDeadlineMs } from "../src/session.js"
 setGrokBuildIsolateHost(createInProcessIsolateHost());
 
 type DeltaOptions = {
-	onDelta?: (event: { update: { type: string; text?: string; callId?: string; callCount?: number; toolCall?: { type: string; args?: Record<string, unknown>; result?: unknown } } }) => void;
-	local?: { customTools?: { echo?: { execute: (args: { label: string }, context: { toolCallId?: string }) => Promise<unknown> } } };
+	onDelta?: (event: {
+		update: {
+			type: string;
+			text?: string;
+			callId?: string;
+			callCount?: number;
+			toolCall?: { type: string; args?: Record<string, unknown>; result?: unknown };
+		};
+	}) => void;
+	local?: {
+		customTools?: {
+			echo?: {
+				execute: (args: { label: string }, context: { toolCallId?: string }) => Promise<unknown>;
+			};
+		};
+	};
 };
 
 // The SDK can start and complete a tool call without ever running it through
@@ -52,7 +66,16 @@ describe("a tool call the SDK finishes without this session's executor", () => {
 	function finishedAgent(send: ReturnType<typeof vi.fn>) {
 		sdk.create.mockResolvedValue({
 			send,
-			getUsage: async () => ({ usage: { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, totalTokens: 0 }, runs: [] }),
+			getUsage: async () => ({
+				usage: {
+					inputTokens: 0,
+					outputTokens: 0,
+					cacheReadTokens: 0,
+					cacheWriteTokens: 0,
+					totalTokens: 0,
+				},
+				runs: [],
+			}),
 			[Symbol.asyncDispose]: async () => undefined,
 		});
 	}
@@ -65,8 +88,20 @@ describe("a tool call the SDK finishes without this session's executor", () => {
 		try {
 			const send = vi.fn(async (_text: string, options: DeltaOptions) => {
 				options.onDelta?.({ update: { type: "step-started" } });
-				options.onDelta?.({ update: { type: "tool-call-started", callId: "call-1", toolCall: { type: "read", args: { path: "/tmp/llms.txt" } } } });
-				options.onDelta?.({ update: { type: "tool-call-completed", callId: "call-1", toolCall: { type: "read", args: { path: "/tmp/llms.txt" } } } });
+				options.onDelta?.({
+					update: {
+						type: "tool-call-started",
+						callId: "call-1",
+						toolCall: { type: "read", args: { path: "/tmp/llms.txt" } },
+					},
+				});
+				options.onDelta?.({
+					update: {
+						type: "tool-call-completed",
+						callId: "call-1",
+						toolCall: { type: "read", args: { path: "/tmp/llms.txt" } },
+					},
+				});
 				options.onDelta?.({ update: { type: "step-completed" } });
 				return {
 					wait: () => new Promise<never>(() => undefined),
@@ -75,9 +110,11 @@ describe("a tool call the SDK finishes without this session's executor", () => {
 			});
 			finishedAgent(send);
 
-			const message = await streamGrokBuild(model, transcript([
-				{ role: "user", content: "check the file", timestamp: 1 },
-			]), { apiKey: "test-key" }).result();
+			const message = await streamGrokBuild(
+				model,
+				transcript([{ role: "user", content: "check the file", timestamp: 1 }]),
+				{ apiKey: "test-key" },
+			).result();
 
 			// The turn still fails, but the dump stays away: with the trace off
 			// no vanished-step line exists to name the file.
@@ -93,7 +130,17 @@ describe("a tool call the SDK finishes without this session's executor", () => {
 	it("fails the turn when a completed update arrives for a call whose started frame never did", async () => {
 		const send = vi.fn(async (_text: string, options: DeltaOptions) => {
 			options.onDelta?.({ update: { type: "step-started" } });
-			options.onDelta?.({ update: { type: "tool-call-completed", callId: "call-1", toolCall: { type: "read", args: { path: "/tmp/llms.txt", note: "api key test-key inline" }, result: { content: [{ type: "text", text: "heading" }] } } } });
+			options.onDelta?.({
+				update: {
+					type: "tool-call-completed",
+					callId: "call-1",
+					toolCall: {
+						type: "read",
+						args: { path: "/tmp/llms.txt", note: "api key test-key inline" },
+						result: { content: [{ type: "text", text: "heading" }] },
+					},
+				},
+			});
 			options.onDelta?.({ update: { type: "step-completed" } });
 			return {
 				wait: () => new Promise<never>(() => undefined),
@@ -103,9 +150,11 @@ describe("a tool call the SDK finishes without this session's executor", () => {
 		finishedAgent(send);
 
 		const startedAt = Date.now();
-		const message = await streamGrokBuild(model, transcript([
-			{ role: "user", content: "check the file", timestamp: 1 },
-		]), { apiKey: "test-key" }).result();
+		const message = await streamGrokBuild(
+			model,
+			transcript([{ role: "user", content: "check the file", timestamp: 1 }]),
+			{ apiKey: "test-key" },
+		).result();
 
 		// Before the instrumentation this shape was invisible to the check, so
 		// the turn rode the turn deadline instead of failing fast.
@@ -130,9 +179,11 @@ describe("a tool call the SDK finishes without this session's executor", () => {
 		finishedAgent(send);
 
 		const startedAt = Date.now();
-		const message = await streamGrokBuild(model, transcript([
-			{ role: "user", content: "check the file", timestamp: 1 },
-		]), { apiKey: "test-key" }).result();
+		const message = await streamGrokBuild(
+			model,
+			transcript([{ role: "user", content: "check the file", timestamp: 1 }]),
+			{ apiKey: "test-key" },
+		).result();
 
 		expect(Date.now() - startedAt).toBeLessThan(1_200);
 		// The streamed text is a preamble the vanished call never fulfilled, and
@@ -158,9 +209,11 @@ describe("a tool call the SDK finishes without this session's executor", () => {
 		finishedAgent(send);
 
 		const startedAt = Date.now();
-		const message = await streamGrokBuild(model, transcript([
-			{ role: "user", content: "check the file", timestamp: 1 },
-		]), { apiKey: "test-key" }).result();
+		const message = await streamGrokBuild(
+			model,
+			transcript([{ role: "user", content: "check the file", timestamp: 1 }]),
+			{ apiKey: "test-key" },
+		).result();
 
 		expect(Date.now() - startedAt).toBeLessThan(1_200);
 		expect(message.stopReason).toBe("error");
@@ -179,23 +232,31 @@ describe("a tool call the SDK finishes without this session's executor", () => {
 			options.onDelta?.({ update: { type: "tool-call-completed", callId: "call-1" } });
 			const pending = execute({ label: "run" }, { toolCallId: "call-1" });
 			return {
-				wait: () => pending.then(
-					() => ({ status: "finished" as const, result: "" }),
-					() => ({ status: "cancelled" as const }),
-				),
+				wait: () =>
+					pending.then(
+						() => ({ status: "finished" as const, result: "" }),
+						() => ({ status: "cancelled" as const }),
+					),
 				cancel: async () => undefined,
 			};
 		});
 		finishedAgent(send);
 
 		const startedAt = Date.now();
-		const message = await streamGrokBuild(model, transcript([
-			{ role: "user", content: "check the file", timestamp: 1 },
-		]), { apiKey: "test-key" }).result();
+		const message = await streamGrokBuild(
+			model,
+			transcript([{ role: "user", content: "check the file", timestamp: 1 }]),
+			{ apiKey: "test-key" },
+		).result();
 
 		expect(Date.now() - startedAt).toBeLessThan(1_200);
 		expect(message.stopReason).toBe("toolUse");
-		expect(message.content).toContainEqual({ type: "toolCall", id: "call-1", name: "echo", arguments: { label: "run" } });
+		expect(message.content).toContainEqual({
+			type: "toolCall",
+			id: "call-1",
+			name: "echo",
+			arguments: { label: "run" },
+		});
 	});
 
 	it("stands the check down for a delivery without a call id", async () => {
@@ -209,23 +270,28 @@ describe("a tool call the SDK finishes without this session's executor", () => {
 			options.onDelta?.({ update: { type: "tool-call-completed", callId: "call-1" } });
 			const pending = execute({ label: "run" }, {});
 			return {
-				wait: () => pending.then(
-					() => ({ status: "finished" as const, result: "" }),
-					() => ({ status: "cancelled" as const }),
-				),
+				wait: () =>
+					pending.then(
+						() => ({ status: "finished" as const, result: "" }),
+						() => ({ status: "cancelled" as const }),
+					),
 				cancel: async () => undefined,
 			};
 		});
 		finishedAgent(send);
 
 		const startedAt = Date.now();
-		const message = await streamGrokBuild(model, transcript([
-			{ role: "user", content: "check the file", timestamp: 1 },
-		]), { apiKey: "test-key" }).result();
+		const message = await streamGrokBuild(
+			model,
+			transcript([{ role: "user", content: "check the file", timestamp: 1 }]),
+			{ apiKey: "test-key" },
+		).result();
 
 		expect(Date.now() - startedAt).toBeLessThan(1_200);
 		expect(message.stopReason).toBe("toolUse");
-		expect(message.content).toContainEqual(expect.objectContaining({ type: "toolCall", name: "echo" }));
+		expect(message.content).toContainEqual(
+			expect.objectContaining({ type: "toolCall", name: "echo" }),
+		);
 	});
 
 	it("names the vanished call's tool and result presence, and dumps its payloads", async () => {
@@ -237,8 +303,27 @@ describe("a tool call the SDK finishes without this session's executor", () => {
 		try {
 			const send = vi.fn(async (_text: string, options: DeltaOptions) => {
 				options.onDelta?.({ update: { type: "step-started" } });
-				options.onDelta?.({ update: { type: "tool-call-started", callId: "call-1", toolCall: { type: "read", args: { path: "/tmp/llms.txt", note: "api key test-key inline" } } } });
-				options.onDelta?.({ update: { type: "tool-call-completed", callId: "call-1", toolCall: { type: "read", args: { path: "/tmp/llms.txt" }, result: { content: [{ type: "text", text: "heading" }] } } } });
+				options.onDelta?.({
+					update: {
+						type: "tool-call-started",
+						callId: "call-1",
+						toolCall: {
+							type: "read",
+							args: { path: "/tmp/llms.txt", note: "api key test-key inline" },
+						},
+					},
+				});
+				options.onDelta?.({
+					update: {
+						type: "tool-call-completed",
+						callId: "call-1",
+						toolCall: {
+							type: "read",
+							args: { path: "/tmp/llms.txt" },
+							result: { content: [{ type: "text", text: "heading" }] },
+						},
+					},
+				});
 				options.onDelta?.({ update: { type: "step-completed" } });
 				return {
 					wait: () => new Promise<never>(() => undefined),
@@ -247,13 +332,18 @@ describe("a tool call the SDK finishes without this session's executor", () => {
 			});
 			finishedAgent(send);
 
-			const message = await streamGrokBuild(model, transcript([
-				{ role: "user", content: "check the file", timestamp: 1 },
-			]), { apiKey: "test-key" }).result();
+			const message = await streamGrokBuild(
+				model,
+				transcript([{ role: "user", content: "check the file", timestamp: 1 }]),
+				{ apiKey: "test-key" },
+			).result();
 
 			expect(message.stopReason).toBe("error");
 			const vanished = await vi.waitFor(async () => {
-				const written = (await readFile(file, "utf8")).trim().split("\n").map((line) => JSON.parse(line) as Record<string, unknown>);
+				const written = (await readFile(file, "utf8"))
+					.trim()
+					.split("\n")
+					.map((line) => JSON.parse(line) as Record<string, unknown>);
 				const line = written.find((entry) => entry.event === "vanished-step");
 				expect(line).toBeDefined();
 				return line as { callId: string; tool: string; hasResult: boolean; dump: string };
@@ -294,22 +384,30 @@ describe("a tool call the SDK finishes without this session's executor", () => {
 			const pending = execute({ label: "run" }, { toolCallId: "call-1" });
 			options.onDelta?.({ update: { type: "step-completed" } });
 			return {
-				wait: () => pending.then(
-					() => ({ status: "finished" as const, result: "" }),
-					() => ({ status: "cancelled" as const }),
-				),
+				wait: () =>
+					pending.then(
+						() => ({ status: "finished" as const, result: "" }),
+						() => ({ status: "cancelled" as const }),
+					),
 				cancel: async () => undefined,
 			};
 		});
 		finishedAgent(send);
 
 		const startedAt = Date.now();
-		const message = await streamGrokBuild(model, transcript([
-			{ role: "user", content: "check the file", timestamp: 1 },
-		]), { apiKey: "test-key" }).result();
+		const message = await streamGrokBuild(
+			model,
+			transcript([{ role: "user", content: "check the file", timestamp: 1 }]),
+			{ apiKey: "test-key" },
+		).result();
 
 		expect(Date.now() - startedAt).toBeLessThan(1_200);
 		expect(message.stopReason).toBe("toolUse");
-		expect(message.content).toContainEqual({ type: "toolCall", id: "call-1", name: "echo", arguments: { label: "run" } });
+		expect(message.content).toContainEqual({
+			type: "toolCall",
+			id: "call-1",
+			name: "echo",
+			arguments: { label: "run" },
+		});
 	});
 });

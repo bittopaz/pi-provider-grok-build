@@ -60,7 +60,9 @@ function roleLabel(message: UserMessage | AssistantMessage | ToolResultMessage):
 	return `Tool result (${message.toolName})`;
 }
 
-export function grokBuildPromptImages(messages: readonly Message[]): { data: string; mimeType: string }[] {
+export function grokBuildPromptImages(
+	messages: readonly Message[],
+): { data: string; mimeType: string }[] {
 	const images: { data: string; mimeType: string }[] = [];
 	for (const message of messages) {
 		if (message.role !== "user" && message.role !== "toolResult") continue;
@@ -96,7 +98,8 @@ export const REPLAY_CHARS_PER_TOKEN = 2;
 
 export function grokBuildReplayBudgetChars(contextWindow: number, maxOutputTokens: number): number {
 	if (contextWindow <= 0) return Number.POSITIVE_INFINITY;
-	const inputTokens = contextWindow > maxOutputTokens ? contextWindow - maxOutputTokens : contextWindow;
+	const inputTokens =
+		contextWindow > maxOutputTokens ? contextWindow - maxOutputTokens : contextWindow;
 	return inputTokens * REPLAY_CHARS_PER_TOKEN;
 }
 
@@ -105,7 +108,9 @@ type ReplayBlock = {
 	text: string;
 };
 
-function replayRole(message: UserMessage | AssistantMessage | ToolResultMessage): ReplayBlock["role"] {
+function replayRole(
+	message: UserMessage | AssistantMessage | ToolResultMessage,
+): ReplayBlock["role"] {
 	switch (message.role) {
 		case "user":
 			return "user";
@@ -163,7 +168,8 @@ function fitReplay(system: string, blocks: readonly ReplayBlock[], maxChars: num
 	const requiredAt = lastUserBlock(blocks);
 	let start = 0;
 	while (start < requiredAt && replayLength(system, blocks, start) > maxChars) start += 1;
-	if (replayLength(system, blocks, start) <= maxChars) return joinReplay(system, blocks.slice(start));
+	if (replayLength(system, blocks, start) <= maxChars)
+		return joinReplay(system, blocks.slice(start));
 	return joinReplay("", blocks.slice(requiredAt));
 }
 

@@ -13,7 +13,12 @@ vi.mock("@cursor/sdk", () => ({
 	},
 }));
 
-import { resetGrokBuildSession, setGrokBuildSessionId, setGrokBuildToolSource, streamGrokBuild } from "../src/provider.js";
+import {
+	resetGrokBuildSession,
+	setGrokBuildSessionId,
+	setGrokBuildToolSource,
+	streamGrokBuild,
+} from "../src/provider.js";
 import { setGrokBuildIsolateHost } from "../src/isolate/index.js";
 import { createInProcessIsolateHost } from "../src/isolate/inprocess.js";
 
@@ -33,18 +38,30 @@ const delay = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 // "settled" once the promise produces any outcome at all, "PENDING" if still hanging after ms.
 const outcome = (result: Promise<unknown>, ms: number) =>
-	Promise.race([result.then(() => "settled", () => "settled"), delay(ms).then(() => "PENDING")]);
+	Promise.race([
+		result.then(
+			() => "settled",
+			() => "settled",
+		),
+		delay(ms).then(() => "PENDING"),
+	]);
 
 const textOf = (message: { content: unknown }) =>
 	Array.isArray(message.content)
 		? message.content
-			.filter((block): block is { type: "text"; text: string } => block.type === "text")
-			.map((block) => block.text)
-			.join("")
+				.filter((block): block is { type: "text"; text: string } => block.type === "text")
+				.map((block) => block.text)
+				.join("")
 		: "";
 
 const usageOf = () => ({
-	usage: { inputTokens: 1, outputTokens: 1, cacheReadTokens: 0, cacheWriteTokens: 0, totalTokens: 2 },
+	usage: {
+		inputTokens: 1,
+		outputTokens: 1,
+		cacheReadTokens: 0,
+		cacheWriteTokens: 0,
+		totalTokens: 2,
+	},
 	runs: [],
 });
 
@@ -55,7 +72,9 @@ const readSpec = {
 };
 
 type SendOptions = {
-	onDelta?: (event: { update: { type: string; text?: string; callCount?: number; usage?: Record<string, unknown> } }) => void;
+	onDelta?: (event: {
+		update: { type: string; text?: string; callCount?: number; usage?: Record<string, unknown> };
+	}) => void;
 	local?: { customTools?: Record<string, unknown> };
 };
 
@@ -79,9 +98,11 @@ describe("one-off streams outside the session", () => {
 			[Symbol.asyncDispose]: async () => undefined,
 		});
 
-		const message = await streamGrokBuild(model, transcript([
-			{ role: "user", content: "Name this session", timestamp: 1 },
-		]), { apiKey: "test-key", reasoning: "minimal" }).result();
+		const message = await streamGrokBuild(
+			model,
+			transcript([{ role: "user", content: "Name this session", timestamp: 1 }]),
+			{ apiKey: "test-key", reasoning: "minimal" },
+		).result();
 
 		expect(message.stopReason).toBe("stop");
 		expect(textOf(message)).toBe("A Name");
@@ -94,8 +115,22 @@ describe("one-off streams outside the session", () => {
 		const send = vi.fn(async (_text: string, options?: SendOptions) => {
 			options?.onDelta?.({ update: { type: "text-delta", text: "A " } });
 			options?.onDelta?.({ update: { type: "text-delta", text: "Name" } });
-			options?.onDelta?.({ update: { type: "model-call-completed", usage: { inputTokens: 9, outputTokens: 3, cacheReadTokens: 0, cacheWriteTokens: 0, totalTokens: 12 } } });
-			return { wait: async () => ({ status: "finished" as const, result: "A Name" }), cancel: async () => undefined };
+			options?.onDelta?.({
+				update: {
+					type: "model-call-completed",
+					usage: {
+						inputTokens: 9,
+						outputTokens: 3,
+						cacheReadTokens: 0,
+						cacheWriteTokens: 0,
+						totalTokens: 12,
+					},
+				},
+			});
+			return {
+				wait: async () => ({ status: "finished" as const, result: "A Name" }),
+				cancel: async () => undefined,
+			};
 		});
 		sdk.create.mockResolvedValueOnce({
 			send,
@@ -105,9 +140,11 @@ describe("one-off streams outside the session", () => {
 			},
 		});
 
-		const message = await streamGrokBuild(model, transcript([
-			{ role: "user", content: "Name this session", timestamp: 1 },
-		]), { apiKey: "test-key" }).result();
+		const message = await streamGrokBuild(
+			model,
+			transcript([{ role: "user", content: "Name this session", timestamp: 1 }]),
+			{ apiKey: "test-key" },
+		).result();
 
 		expect(message.stopReason).toBe("stop");
 		expect(textOf(message)).toBe("A Name");
@@ -119,26 +156,45 @@ describe("one-off streams outside the session", () => {
 		const texts: string[] = [];
 		const sessionSend = vi.fn(async (text: string, _options?: SendOptions) => {
 			texts.push(String(text));
-			return { wait: async () => ({ status: "finished" as const, result: "ok" }), cancel: async () => undefined };
+			return {
+				wait: async () => ({ status: "finished" as const, result: "ok" }),
+				cancel: async () => undefined,
+			};
 		});
 		const sideSend = vi.fn(async (_text: string, _options?: SendOptions) => ({
 			wait: async () => ({ status: "finished" as const, result: "A Name" }),
 			cancel: async () => undefined,
 		}));
-		sdk.create.mockResolvedValueOnce({ send: sessionSend, getUsage: usageOf, [Symbol.asyncDispose]: async () => undefined });
-		sdk.create.mockResolvedValueOnce({ send: sideSend, getUsage: usageOf, [Symbol.asyncDispose]: async () => undefined });
+		sdk.create.mockResolvedValueOnce({
+			send: sessionSend,
+			getUsage: usageOf,
+			[Symbol.asyncDispose]: async () => undefined,
+		});
+		sdk.create.mockResolvedValueOnce({
+			send: sideSend,
+			getUsage: usageOf,
+			[Symbol.asyncDispose]: async () => undefined,
+		});
 
-		await streamGrokBuild(model, transcript([
-			{ role: "user", content: "first turn", timestamp: 1 },
-		]), SESSION).result();
-		await streamGrokBuild(model, transcript([
-			{ role: "user", content: "Name this session", timestamp: 2 },
-		]), { apiKey: "test-key", reasoning: "minimal" }).result();
-		const second = await streamGrokBuild(model, transcript([
-			{ role: "user", content: "first turn", timestamp: 1 },
-			assistant("ok"),
-			{ role: "user", content: "second turn", timestamp: 3 },
-		]), SESSION).result();
+		await streamGrokBuild(
+			model,
+			transcript([{ role: "user", content: "first turn", timestamp: 1 }]),
+			SESSION,
+		).result();
+		await streamGrokBuild(
+			model,
+			transcript([{ role: "user", content: "Name this session", timestamp: 2 }]),
+			{ apiKey: "test-key", reasoning: "minimal" },
+		).result();
+		const second = await streamGrokBuild(
+			model,
+			transcript([
+				{ role: "user", content: "first turn", timestamp: 1 },
+				assistant("ok"),
+				{ role: "user", content: "second turn", timestamp: 3 },
+			]),
+			SESSION,
+		).result();
 
 		expect(second.stopReason).toBe("stop");
 		expect(sdk.create).toHaveBeenCalledTimes(2);
@@ -150,12 +206,21 @@ describe("one-off streams outside the session", () => {
 		const texts: string[] = [];
 		const sessionSend = vi.fn(async (text: string, _options?: SendOptions) => {
 			texts.push(String(text));
-			return { wait: async () => ({ status: "finished" as const, result: "ok" }), cancel: async () => undefined };
+			return {
+				wait: async () => ({ status: "finished" as const, result: "ok" }),
+				cancel: async () => undefined,
+			};
 		});
-		sdk.create.mockResolvedValueOnce({ send: sessionSend, getUsage: usageOf, [Symbol.asyncDispose]: async () => undefined });
-		await streamGrokBuild(model, transcript([
-			{ role: "user", content: "first turn", timestamp: 1 },
-		]), SESSION).result();
+		sdk.create.mockResolvedValueOnce({
+			send: sessionSend,
+			getUsage: usageOf,
+			[Symbol.asyncDispose]: async () => undefined,
+		});
+		await streamGrokBuild(
+			model,
+			transcript([{ role: "user", content: "first turn", timestamp: 1 }]),
+			SESSION,
+		).result();
 
 		const namingWait = pending<{ status: string }>();
 		const namingSend = vi.fn(async (_text: string, _options?: SendOptions) => ({
@@ -164,18 +229,28 @@ describe("one-off streams outside the session", () => {
 				namingWait.resolve({ status: "cancelled" });
 			},
 		}));
-		sdk.create.mockResolvedValueOnce({ send: namingSend, getUsage: usageOf, [Symbol.asyncDispose]: async () => undefined });
+		sdk.create.mockResolvedValueOnce({
+			send: namingSend,
+			getUsage: usageOf,
+			[Symbol.asyncDispose]: async () => undefined,
+		});
 		const controller = new AbortController();
-		const namingResult = streamGrokBuild(model, transcript([
-			{ role: "user", content: "Name this session", timestamp: 2 },
-		]), { apiKey: "test-key", reasoning: "minimal", signal: controller.signal }).result();
+		const namingResult = streamGrokBuild(
+			model,
+			transcript([{ role: "user", content: "Name this session", timestamp: 2 }]),
+			{ apiKey: "test-key", reasoning: "minimal", signal: controller.signal },
+		).result();
 		await vi.waitFor(() => expect(namingSend).toHaveBeenCalled());
 
-		const second = await streamGrokBuild(model, transcript([
-			{ role: "user", content: "first turn", timestamp: 1 },
-			assistant("ok"),
-			{ role: "user", content: "second turn", timestamp: 3 },
-		]), SESSION).result();
+		const second = await streamGrokBuild(
+			model,
+			transcript([
+				{ role: "user", content: "first turn", timestamp: 1 },
+				assistant("ok"),
+				{ role: "user", content: "second turn", timestamp: 3 },
+			]),
+			SESSION,
+		).result();
 		expect(second.stopReason).toBe("stop");
 		expect(texts[1]).toBe("second turn");
 
@@ -189,28 +264,50 @@ describe("one-off streams outside the session", () => {
 		setGrokBuildToolSource(() => [readSpec]);
 		let execPromise: Promise<unknown> | undefined;
 		const sessionSend = vi.fn(async (_text: string, options?: SendOptions) => {
-			const tools = options?.local?.customTools as Record<string, { execute: (args: Record<string, unknown>, context: { toolCallId: string }) => Promise<unknown> }> | undefined;
+			const tools = options?.local?.customTools as
+				| Record<
+						string,
+						{
+							execute: (
+								args: Record<string, unknown>,
+								context: { toolCallId: string },
+							) => Promise<unknown>;
+						}
+				  >
+				| undefined;
 			const execute = tools?.read?.execute;
 			if (execute) execPromise = execute({ path: "/tmp/x" }, { toolCallId: "call-1" });
 			options?.onDelta?.({ update: { type: "step-started" } });
 			options?.onDelta?.({ update: { type: "tool-requests-listed", callCount: 1 } });
 			return { wait: () => new Promise<never>(() => {}), cancel: async () => undefined };
 		});
-		sdk.create.mockResolvedValueOnce({ send: sessionSend, getUsage: usageOf, [Symbol.asyncDispose]: async () => undefined });
+		sdk.create.mockResolvedValueOnce({
+			send: sessionSend,
+			getUsage: usageOf,
+			[Symbol.asyncDispose]: async () => undefined,
+		});
 
-		const first = await streamGrokBuild(model, transcript([
-			{ role: "user", content: "read the notes", timestamp: 1 },
-		]), SESSION).result();
+		const first = await streamGrokBuild(
+			model,
+			transcript([{ role: "user", content: "read the notes", timestamp: 1 }]),
+			SESSION,
+		).result();
 		expect(first.stopReason).toBe("toolUse");
 
 		const sideSend = vi.fn(async (_text: string, _options?: SendOptions) => ({
 			wait: async () => ({ status: "finished" as const, result: "A Name" }),
 			cancel: async () => undefined,
 		}));
-		sdk.create.mockResolvedValueOnce({ send: sideSend, getUsage: usageOf, [Symbol.asyncDispose]: async () => undefined });
-		const naming = await streamGrokBuild(model, transcript([
-			{ role: "user", content: "Name this session", timestamp: 2 },
-		]), { apiKey: "test-key", reasoning: "minimal" }).result();
+		sdk.create.mockResolvedValueOnce({
+			send: sideSend,
+			getUsage: usageOf,
+			[Symbol.asyncDispose]: async () => undefined,
+		});
+		const naming = await streamGrokBuild(
+			model,
+			transcript([{ role: "user", content: "Name this session", timestamp: 2 }]),
+			{ apiKey: "test-key", reasoning: "minimal" },
+		).result();
 		expect(naming.stopReason).toBe("stop");
 
 		// The parked call belongs to the session: the one-off call neither resolves
@@ -220,17 +317,21 @@ describe("one-off streams outside the session", () => {
 
 		// The session's next turn, carrying the tool result, resolves the park on
 		// the same warm agent without rebuilding it.
-		void streamGrokBuild(model, transcript([
-			{ role: "user", content: "read the notes", timestamp: 1 },
-			{
-				role: "toolResult",
-				toolCallId: "call-1",
-				toolName: "read",
-				content: [{ type: "text", text: "notes body" }],
-				isError: false,
-				timestamp: 3,
-			},
-		]), SESSION);
+		void streamGrokBuild(
+			model,
+			transcript([
+				{ role: "user", content: "read the notes", timestamp: 1 },
+				{
+					role: "toolResult",
+					toolCallId: "call-1",
+					toolName: "read",
+					content: [{ type: "text", text: "notes body" }],
+					isError: false,
+					timestamp: 3,
+				},
+			]),
+			SESSION,
+		);
 		await vi.waitFor(() => expect(execPromise).toBeDefined());
 		await delay(100);
 		expect(await outcome(execPromise!, 300)).toBe("settled");
@@ -249,9 +350,11 @@ describe("one-off streams outside the session", () => {
 			[Symbol.asyncDispose]: async () => undefined,
 		});
 
-		const message = await streamGrokBuild(model, transcript([
-			{ role: "user", content: "first turn", timestamp: 1 },
-		]), SESSION).result();
+		const message = await streamGrokBuild(
+			model,
+			transcript([{ role: "user", content: "first turn", timestamp: 1 }]),
+			SESSION,
+		).result();
 
 		expect(message.stopReason).toBe("stop");
 		expect(sdk.create.mock.calls[0]?.[0]).toMatchObject({ tools: ["mcp"] });

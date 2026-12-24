@@ -1,13 +1,7 @@
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import {
-	Agent,
-	JsonlLocalAgentStore,
-	type AgentUsage,
-	type Run,
-	type SDKAgent,
-} from "@cursor/sdk";
+import { Agent, JsonlLocalAgentStore, type AgentUsage, type Run, type SDKAgent } from "@cursor/sdk";
 import { withMutedSdkOutput } from "../output.js";
 import { GROK_BUILD_TEMP_PREFIX } from "../temp-paths.js";
 import {
@@ -24,16 +18,18 @@ export function createInProcessIsolateHost(): GrokBuildIsolateHost {
 		acquire: async (init) => {
 			const storeDir = await mkdtemp(join(tmpdir(), GROK_BUILD_TEMP_PREFIX));
 			try {
-				const agent = await withMutedSdkOutput(() => Agent.create({
-					apiKey: init.apiKey,
-					model: init.model,
-					tools: init.mcp ? ["mcp"] : [],
-					local: {
-						cwd: init.cwd,
-						store: new JsonlLocalAgentStore(storeDir),
-						settingSources: [],
-					},
-				}));
+				const agent = await withMutedSdkOutput(() =>
+					Agent.create({
+						apiKey: init.apiKey,
+						model: init.model,
+						tools: init.mcp ? ["mcp"] : [],
+						local: {
+							cwd: init.cwd,
+							store: new JsonlLocalAgentStore(storeDir),
+							settingSources: [],
+						},
+					}),
+				);
 				return wrapAgent(agent, storeDir);
 			} catch (error) {
 				await rm(storeDir, { recursive: true, force: true }).catch(() => undefined);
@@ -46,7 +42,8 @@ export function createInProcessIsolateHost(): GrokBuildIsolateHost {
 function wrapAgent(agent: SDKAgent, storeDir: string): GrokBuildIsolate {
 	let death: IsolateUnavailableError | undefined;
 	let disposePromise: Promise<void> | undefined;
-	let resolveExited: (status: { code: number | null; signal: NodeJS.Signals | null }) => void = () => undefined;
+	let resolveExited: (status: { code: number | null; signal: NodeJS.Signals | null }) => void =
+		() => undefined;
 	const exited = new Promise<{ code: number | null; signal: NodeJS.Signals | null }>((resolve) => {
 		resolveExited = resolve;
 	});
@@ -67,11 +64,13 @@ function wrapAgent(agent: SDKAgent, storeDir: string): GrokBuildIsolate {
 		exited,
 		async send(message, options) {
 			if (death) throw death;
-			const run = await withMutedSdkOutput(() => agent.send(message, {
-				model: options.model,
-				onDelta: ({ update }) => options.onDelta(update),
-				...(options.customTools ? { local: { customTools: options.customTools } } : {}),
-			}));
+			const run = await withMutedSdkOutput(() =>
+				agent.send(message, {
+					model: options.model,
+					onDelta: ({ update }) => options.onDelta(update),
+					...(options.customTools ? { local: { customTools: options.customTools } } : {}),
+				}),
+			);
 			return wrapRun(run);
 		},
 		async getUsage(): Promise<AgentUsage | undefined> {

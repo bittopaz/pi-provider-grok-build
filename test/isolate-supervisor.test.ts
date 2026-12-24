@@ -19,7 +19,9 @@ function fakeClock() {
 		advance(ms: number) {
 			const target = now + ms;
 			for (;;) {
-				const pending = timers.filter((timer) => !timer.cleared && timer.at <= target).sort((a, b) => a.at - b.at);
+				const pending = timers
+					.filter((timer) => !timer.cleared && timer.at <= target)
+					.sort((a, b) => a.at - b.at);
 				const next = pending[0];
 				if (!next) break;
 				now = next.at;

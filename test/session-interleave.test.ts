@@ -1,4 +1,3 @@
-
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { AssistantMessage } from "@earendil-works/pi-ai";
 import { model, transcript } from "./stream-harness.js";
@@ -27,14 +26,31 @@ import { createInProcessIsolateHost } from "../src/isolate/inprocess.js";
 setGrokBuildIsolateHost(createInProcessIsolateHost());
 
 type DeltaOptions = {
-	onDelta?: (event: { update: { type: string; text?: string; callCount?: number; stepId?: number } }) => void;
-	local?: { customTools?: { echo?: { execute: (args: { label: string }, context: { toolCallId: string }) => Promise<unknown> } } };
+	onDelta?: (event: {
+		update: { type: string; text?: string; callCount?: number; stepId?: number };
+	}) => void;
+	local?: {
+		customTools?: {
+			echo?: {
+				execute: (args: { label: string }, context: { toolCallId: string }) => Promise<unknown>;
+			};
+		};
+	};
 };
 
 function finishedAgent(send: ReturnType<typeof vi.fn>) {
 	sdk.create.mockResolvedValue({
 		send,
-		getUsage: async () => ({ usage: { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, totalTokens: 0 }, runs: [] }),
+		getUsage: async () => ({
+			usage: {
+				inputTokens: 0,
+				outputTokens: 0,
+				cacheReadTokens: 0,
+				cacheWriteTokens: 0,
+				totalTokens: 0,
+			},
+			runs: [],
+		}),
 		[Symbol.asyncDispose]: async () => undefined,
 	});
 }
@@ -57,25 +73,30 @@ describe("a text interleave inside one message", () => {
 			const execute = options.local?.customTools?.echo?.execute;
 			if (!execute) throw new Error("expected an echo custom tool");
 			options.onDelta?.({ update: { type: "step-started", stepId: 1 } });
-			options.onDelta?.({ update: { type: "thinking-delta", text: "I need the file. Let me read the first" } });
+			options.onDelta?.({
+				update: { type: "thinking-delta", text: "I need the file. Let me read the first" },
+			});
 			options.onDelta?.({ update: { type: "thinking-completed" } });
 			options.onDelta?.({ update: { type: "text-delta", text: "I am reading the report now." } });
 			options.onDelta?.({ update: { type: "tool-requests-listed", callCount: 1 } });
 			const pending = execute({ label: "run" }, { toolCallId: "call-1" });
 			options.onDelta?.({ update: { type: "thinking-delta", text: " page of the report." } });
 			return {
-				wait: () => pending.then(
-					() => ({ status: "finished" as const, result: "" }),
-					() => ({ status: "cancelled" as const }),
-				),
+				wait: () =>
+					pending.then(
+						() => ({ status: "finished" as const, result: "" }),
+						() => ({ status: "cancelled" as const }),
+					),
 				cancel: async () => undefined,
 			};
 		});
 		finishedAgent(send);
 
-		const called = await streamGrokBuild(model, transcript([
-			{ role: "user", content: "collect the causes", timestamp: 1 },
-		]), { apiKey: "test-key" }).result();
+		const called = await streamGrokBuild(
+			model,
+			transcript([{ role: "user", content: "collect the causes", timestamp: 1 }]),
+			{ apiKey: "test-key" },
+		).result();
 
 		expect(called.stopReason).toBe("toolUse");
 		expect(called.content).toEqual([
@@ -90,7 +111,9 @@ describe("a text interleave inside one message", () => {
 		const send = vi.fn(async (_text: string, options: DeltaOptions) => {
 			calls += 1;
 			if (calls === 1) {
-				options.onDelta?.({ update: { type: "thinking-delta", text: "I need the file. Let me read the first" } });
+				options.onDelta?.({
+					update: { type: "thinking-delta", text: "I need the file. Let me read the first" },
+				});
 				options.onDelta?.({ update: { type: "thinking-completed" } });
 				options.onDelta?.({ update: { type: "text-delta", text: "I am reading the report now." } });
 				return {
@@ -105,9 +128,11 @@ describe("a text interleave inside one message", () => {
 		});
 		finishedAgent(send);
 
-		const first = await streamGrokBuild(model, transcript([
-			{ role: "user", content: "collect the causes", timestamp: 1 },
-		]), { apiKey: "test-key" }).result();
+		const first = await streamGrokBuild(
+			model,
+			transcript([{ role: "user", content: "collect the causes", timestamp: 1 }]),
+			{ apiKey: "test-key" },
+		).result();
 
 		expect(first.stopReason).toBe("stop");
 		expect(first.content).toEqual([
@@ -115,20 +140,24 @@ describe("a text interleave inside one message", () => {
 			{ type: "text", text: "I am reading the report now." },
 		]);
 
-		const second = await streamGrokBuild(model, transcript([
-			{ role: "user", content: "collect the causes", timestamp: 1 },
-			{
-				role: "assistant",
-				content: first.content,
-				api: "grok-build-sdk",
-				provider: "grok-build",
-				model: model.id,
-				usage: first.usage,
-				stopReason: "stop",
-				timestamp: 2,
-			},
-			{ role: "user", content: "go on", timestamp: 3 },
-		]), { apiKey: "test-key" }).result();
+		const second = await streamGrokBuild(
+			model,
+			transcript([
+				{ role: "user", content: "collect the causes", timestamp: 1 },
+				{
+					role: "assistant",
+					content: first.content,
+					api: "grok-build-sdk",
+					provider: "grok-build",
+					model: model.id,
+					usage: first.usage,
+					stopReason: "stop",
+					timestamp: 2,
+				},
+				{ role: "user", content: "go on", timestamp: 3 },
+			]),
+			{ apiKey: "test-key" },
+		).result();
 
 		expect(second.stopReason).toBe("stop");
 		expect(second.content).toEqual([{ type: "text", text: "ok" }]);
@@ -140,27 +169,34 @@ describe("a text interleave inside one message", () => {
 			const execute = options.local?.customTools?.echo?.execute;
 			if (!execute) throw new Error("expected an echo custom tool");
 			options.onDelta?.({ update: { type: "step-started", stepId: 1 } });
-			options.onDelta?.({ update: { type: "thinking-delta", text: "I need the file. Let me read the first" } });
+			options.onDelta?.({
+				update: { type: "thinking-delta", text: "I need the file. Let me read the first" },
+			});
 			options.onDelta?.({ update: { type: "thinking-completed" } });
 			options.onDelta?.({ update: { type: "text-delta", text: "I am reading the report now." } });
 			options.onDelta?.({ update: { type: "tool-requests-listed", callCount: 1 } });
 			const pending = execute({ label: "run" }, { toolCallId: "call-1" });
 			return {
-				wait: () => pending.then(
-					() => {
-						options.onDelta?.({ update: { type: "thinking-delta", text: " page of the report." } });
-						return { status: "finished" as const, result: "" };
-					},
-					() => ({ status: "cancelled" as const }),
-				),
+				wait: () =>
+					pending.then(
+						() => {
+							options.onDelta?.({
+								update: { type: "thinking-delta", text: " page of the report." },
+							});
+							return { status: "finished" as const, result: "" };
+						},
+						() => ({ status: "cancelled" as const }),
+					),
 				cancel: async () => undefined,
 			};
 		});
 		finishedAgent(send);
 
-		const called = await streamGrokBuild(model, transcript([
-			{ role: "user", content: "collect the causes", timestamp: 1 },
-		]), { apiKey: "test-key" }).result();
+		const called = await streamGrokBuild(
+			model,
+			transcript([{ role: "user", content: "collect the causes", timestamp: 1 }]),
+			{ apiKey: "test-key" },
+		).result();
 
 		expect(called.stopReason).toBe("toolUse");
 		expect(called.content).toEqual([
@@ -169,21 +205,27 @@ describe("a text interleave inside one message", () => {
 			{ type: "toolCall", id: "call-1", name: "echo", arguments: { label: "run" } },
 		]);
 
-		const continued = await streamGrokBuild(model, transcript([
-			{ role: "user", content: "collect the causes", timestamp: 1 },
-			toolResultFor(called),
-			{
-				role: "toolResult",
-				toolCallId: "call-1",
-				toolName: "echo",
-				content: [{ type: "text", text: "log" }],
-				isError: false,
-				timestamp: 3,
-			},
-		]), { apiKey: "test-key" }).result();
+		const continued = await streamGrokBuild(
+			model,
+			transcript([
+				{ role: "user", content: "collect the causes", timestamp: 1 },
+				toolResultFor(called),
+				{
+					role: "toolResult",
+					toolCallId: "call-1",
+					toolName: "echo",
+					content: [{ type: "text", text: "log" }],
+					isError: false,
+					timestamp: 3,
+				},
+			]),
+			{ apiKey: "test-key" },
+		).result();
 
 		expect(continued.stopReason).toBe("stop");
-		expect(continued.content).toEqual([{ type: "thinking", thinking: "Let me read the first page of the report." }]);
+		expect(continued.content).toEqual([
+			{ type: "thinking", thinking: "Let me read the first page of the report." },
+		]);
 	});
 
 	it("keeps interleaved thinking and text in one block each", async () => {
@@ -200,9 +242,11 @@ describe("a text interleave inside one message", () => {
 		});
 		finishedAgent(send);
 
-		const message = await streamGrokBuild(model, transcript([
-			{ role: "user", content: "plan the work", timestamp: 1 },
-		]), { apiKey: "test-key" }).result();
+		const message = await streamGrokBuild(
+			model,
+			transcript([{ role: "user", content: "plan the work", timestamp: 1 }]),
+			{ apiKey: "test-key" },
+		).result();
 
 		expect(message.stopReason).toBe("stop");
 		expect(message.content).toEqual([

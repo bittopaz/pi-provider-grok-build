@@ -4,7 +4,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { DEFAULT_ISOLATE_CLOCKS, IsolateUnavailableError, type GrokBuildIsolate, type IsolateClocks } from "../src/isolate/index.js";
+import {
+	DEFAULT_ISOLATE_CLOCKS,
+	IsolateUnavailableError,
+	type GrokBuildIsolate,
+	type IsolateClocks,
+} from "../src/isolate/index.js";
 import { writeCachedGrokBuildModels } from "../src/model-cache.js";
 import { createChildIsolateHost, type IsolateLaunch } from "../src/isolate/child-host.js";
 
@@ -41,12 +46,16 @@ function hostFor(mode: string, limits: IsolateLaunch["limits"] = fast) {
 }
 
 async function acquire(mode: string, limits?: IsolateLaunch["limits"]): Promise<GrokBuildIsolate> {
-	return deadline(hostFor(mode, limits).acquire({
-		apiKey: "test-key",
-		model,
-		mcp: false,
-		cwd: process.cwd(),
-	}), 8_000, `acquire ${mode}`);
+	return deadline(
+		hostFor(mode, limits).acquire({
+			apiKey: "test-key",
+			model,
+			mcp: false,
+			cwd: process.cwd(),
+		}),
+		8_000,
+		`acquire ${mode}`,
+	);
 }
 
 function isExit(value: unknown): value is { code: number | null; signal: NodeJS.Signals | null } {
@@ -101,7 +110,14 @@ async function wedge(mode: "spin" | "storm") {
 			resolve();
 		}, 20);
 	});
-	const error = await deadline(run.wait().then(() => undefined, (caught: unknown) => caught), 8_000, "wait");
+	const error = await deadline(
+		run.wait().then(
+			() => undefined,
+			(caught: unknown) => caught,
+		),
+		8_000,
+		"wait",
+	);
 	const waitAt = Date.now() - started;
 	await deadline(timer, 1_000, "parent timer");
 	expect(timerAt).toBeGreaterThan(0);
@@ -128,7 +144,14 @@ describe("child isolate host", () => {
 		held = isolate;
 		const events: string[] = [];
 		isolate.onEvent((event) => events.push(event.kind));
-		const error = await deadline(isolate.send("go", { model, onDelta() {} }).then(() => undefined, (caught: unknown) => caught), 8_000, "crash");
+		const error = await deadline(
+			isolate.send("go", { model, onDelta() {} }).then(
+				() => undefined,
+				(caught: unknown) => caught,
+			),
+			8_000,
+			"crash",
+		);
 		expect(error).toBeInstanceOf(IsolateUnavailableError);
 		if (!(error instanceof IsolateUnavailableError)) return;
 		expect(error.reason).toBe("crashed");
@@ -136,7 +159,14 @@ describe("child isolate host", () => {
 	});
 
 	it("fails boot when the child exits before ready", async () => {
-		const error = await deadline(acquire("exit-before-ready").then(() => undefined, (caught: unknown) => caught), 8_000, "boot exit");
+		const error = await deadline(
+			acquire("exit-before-ready").then(
+				() => undefined,
+				(caught: unknown) => caught,
+			),
+			8_000,
+			"boot exit",
+		);
 		expect(error).toBeInstanceOf(IsolateUnavailableError);
 		if (!(error instanceof IsolateUnavailableError)) return;
 		expect(error.reason).toBe("boot");
@@ -148,7 +178,10 @@ describe("child isolate host", () => {
 		process.env.PI_GROK_BUILD_ISOLATE_PID_FILE = pidFile;
 		try {
 			const error = await deadline(
-				acquire("never-ready", { ...fast, bootMs: 200 }).then(() => undefined, (caught: unknown) => caught),
+				acquire("never-ready", { ...fast, bootMs: 200 }).then(
+					() => undefined,
+					(caught: unknown) => caught,
+				),
 				8_000,
 				"boot hang",
 			);
@@ -165,7 +198,14 @@ describe("child isolate host", () => {
 	it("kills the child when a frame fails to parse", async () => {
 		const isolate = await acquire("bad-frame");
 		held = isolate;
-		const error = await deadline(isolate.send("go", { model, onDelta() {} }).then(() => undefined, (caught: unknown) => caught), 8_000, "protocol");
+		const error = await deadline(
+			isolate.send("go", { model, onDelta() {} }).then(
+				() => undefined,
+				(caught: unknown) => caught,
+			),
+			8_000,
+			"protocol",
+		);
 		expect(error).toBeInstanceOf(IsolateUnavailableError);
 		if (!(error instanceof IsolateUnavailableError)) return;
 		expect(error.reason).toBe("protocol");
@@ -194,12 +234,16 @@ describe("child isolate host", () => {
 	it("keeps the api key out of argv and env", async () => {
 		const secret = `cursor-iso-secret-${crypto.randomUUID()}`;
 		process.env.PI_GROK_BUILD_ISOLATE_FIXTURE = "apikey";
-		const isolate = await deadline(createChildIsolateHost({ scriptPath: fixturePath, limits: fast }).acquire({
-			apiKey: secret,
-			model,
-			mcp: false,
-			cwd: process.cwd(),
-		}), 8_000, "acquire apikey");
+		const isolate = await deadline(
+			createChildIsolateHost({ scriptPath: fixturePath, limits: fast }).acquire({
+				apiKey: secret,
+				model,
+				mcp: false,
+				cwd: process.cwd(),
+			}),
+			8_000,
+			"acquire apikey",
+		);
 		held = isolate;
 		const snapshot = JSON.parse(await readFile(join(isolate.storeDir, "spawn.json"), "utf8")) as {
 			argv?: unknown;
@@ -219,27 +263,37 @@ describe("child isolate host", () => {
 	it("gives the child the saved model catalog so its create needs no network", async () => {
 		const agentDir = await mkdtemp(join(tmpdir(), "pi-grok-build-agent-dir-"));
 		try {
-			writeCachedGrokBuildModels("test-key", [
-				{ id: "glm-5p3", displayName: "GLM 5.3" },
-				{ id: "grok-4.7", displayName: "Grok 4.7" },
-		], agentDir);
+			writeCachedGrokBuildModels(
+				"test-key",
+				[
+					{ id: "glm-5p3", displayName: "GLM 5.3" },
+					{ id: "grok-4.7", displayName: "Grok 4.7" },
+				],
+				agentDir,
+			);
 			process.env.PI_GROK_BUILD_ISOLATE_FIXTURE = "apikey";
-			const isolate = await deadline(createChildIsolateHost({ scriptPath: fixturePath, limits: fast, agentDir }).acquire({
-				apiKey: "test-key",
-				model,
-				mcp: false,
-				cwd: process.cwd(),
-			}), 8_000, "acquire catalog");
+			const isolate = await deadline(
+				createChildIsolateHost({ scriptPath: fixturePath, limits: fast, agentDir }).acquire({
+					apiKey: "test-key",
+					model,
+					mcp: false,
+					cwd: process.cwd(),
+				}),
+				8_000,
+				"acquire catalog",
+			);
 			held = isolate;
 			const snapshot = JSON.parse(await readFile(join(isolate.storeDir, "spawn.json"), "utf8")) as {
 				env?: Record<string, string>;
 			};
 			const env = snapshot.env;
 			if (typeof env !== "object" || env === null) throw new Error("fixture env missing");
-			expect(env.CURSOR_SDK_LOCAL_MODEL_CATALOG_JSON).toBe(JSON.stringify([
-				{ id: "glm-5p3", displayName: "GLM 5.3" },
-				{ id: "grok-4.7", displayName: "Grok 4.7" },
-			]));
+			expect(env.CURSOR_SDK_LOCAL_MODEL_CATALOG_JSON).toBe(
+				JSON.stringify([
+					{ id: "glm-5p3", displayName: "GLM 5.3" },
+					{ id: "grok-4.7", displayName: "Grok 4.7" },
+				]),
+			);
 		} finally {
 			await rm(agentDir, { recursive: true, force: true });
 		}
@@ -248,14 +302,22 @@ describe("child isolate host", () => {
 	it("omits the catalog when no cache matches the key", async () => {
 		const agentDir = await mkdtemp(join(tmpdir(), "pi-grok-build-agent-dir-"));
 		try {
-			writeCachedGrokBuildModels("other-key", [{ id: "glm-5p3", displayName: "GLM 5.3" }], agentDir);
+			writeCachedGrokBuildModels(
+				"other-key",
+				[{ id: "glm-5p3", displayName: "GLM 5.3" }],
+				agentDir,
+			);
 			process.env.PI_GROK_BUILD_ISOLATE_FIXTURE = "apikey";
-			const isolate = await deadline(createChildIsolateHost({ scriptPath: fixturePath, limits: fast, agentDir }).acquire({
-				apiKey: "test-key",
-				model,
-				mcp: false,
-				cwd: process.cwd(),
-			}), 8_000, "acquire without catalog");
+			const isolate = await deadline(
+				createChildIsolateHost({ scriptPath: fixturePath, limits: fast, agentDir }).acquire({
+					apiKey: "test-key",
+					model,
+					mcp: false,
+					cwd: process.cwd(),
+				}),
+				8_000,
+				"acquire without catalog",
+			);
 			held = isolate;
 			const snapshot = JSON.parse(await readFile(join(isolate.storeDir, "spawn.json"), "utf8")) as {
 				env?: Record<string, string>;
@@ -276,20 +338,24 @@ describe("child isolate host", () => {
 		const isolate = await acquire("tool");
 		held = isolate;
 		let seen = "";
-		const run = await deadline(isolate.send("go", {
-			model,
-			onDelta() {},
-			customTools: {
-				echo: {
-					description: "Echo",
-					execute: (args) => {
-						const text = args.text;
-						seen = typeof text === "string" ? text : "";
-						return Promise.resolve("echoed");
+		const run = await deadline(
+			isolate.send("go", {
+				model,
+				onDelta() {},
+				customTools: {
+					echo: {
+						description: "Echo",
+						execute: (args) => {
+							const text = args.text;
+							seen = typeof text === "string" ? text : "";
+							return Promise.resolve("echoed");
+						},
 					},
 				},
-			},
-		}), 8_000, "send tool");
+			}),
+			8_000,
+			"send tool",
+		);
 		const result = await deadline(run.wait(), 8_000, "tool result");
 		expect(seen).toBe("hi");
 		expect(result.status).toBe("finished");
@@ -313,13 +379,22 @@ describe("child isolate host", () => {
 		const isolate = await acquire("late-delta");
 		held = isolate;
 		const texts: string[] = [];
-		const error = await deadline(isolate.send("go", {
-			model,
-			onDelta(update) {
-				if (update.type === "text-delta" && update.text) texts.push(update.text);
-				isolate.kill("drop-late");
-			},
-		}).then(() => undefined, (caught: unknown) => caught), 8_000, "late delta");
+		const error = await deadline(
+			isolate
+				.send("go", {
+					model,
+					onDelta(update) {
+						if (update.type === "text-delta" && update.text) texts.push(update.text);
+						isolate.kill("drop-late");
+					},
+				})
+				.then(
+					() => undefined,
+					(caught: unknown) => caught,
+				),
+			8_000,
+			"late delta",
+		);
 		expect(texts).toEqual(["one"]);
 		expect(error).toBeInstanceOf(IsolateUnavailableError);
 	});
@@ -336,13 +411,23 @@ describe("child isolate host", () => {
 		const collect = (into: string[]) => (update: { type: string; text?: string }) => {
 			if (update.type === "text-delta" && update.text) into.push(update.text);
 		};
-		const runOne = await deadline(isolate.send("first", { model, onDelta: collect(first) }), 8_000, "leak send one");
-		const runTwo = await deadline(isolate.send("second", { model, onDelta: collect(second) }), 8_000, "leak send two");
+		const runOne = await deadline(
+			isolate.send("first", { model, onDelta: collect(first) }),
+			8_000,
+			"leak send one",
+		);
+		const runTwo = await deadline(
+			isolate.send("second", { model, onDelta: collect(second) }),
+			8_000,
+			"leak send two",
+		);
 		const results = await Promise.all([runOne.wait(), runTwo.wait()]);
 		expect(results.map((result) => result.status)).toEqual(["finished", "finished"]);
 		// The last old frame is delivered after both runs settled, and the
 		// waits can resolve before the host reads it, so wait for it here.
-		await vi.waitFor(() => expect(first).toEqual(["old-live", "old-debris", "old-late", "old-after-settle"]));
+		await vi.waitFor(() =>
+			expect(first).toEqual(["old-live", "old-debris", "old-late", "old-after-settle"]),
+		);
 		expect(second).toEqual(["new-live"]);
 	});
 
@@ -362,7 +447,8 @@ function waitDead(pid: number): Promise<void> {
 			try {
 				process.kill(pid, 0);
 			} catch (error) {
-				const code = typeof error === "object" && error !== null && "code" in error ? error.code : undefined;
+				const code =
+					typeof error === "object" && error !== null && "code" in error ? error.code : undefined;
 				if (code === "ESRCH") {
 					clearInterval(timer);
 					resolve();

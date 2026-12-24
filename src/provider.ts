@@ -11,7 +11,13 @@ import {
 import { resolveGrokBuildApiKey } from "./api-key.js";
 import { scrubGrokBuildText } from "./output.js";
 import { runGrokBuildSideStream } from "./side-stream.js";
-import { grokBuildStreamIsSide, resetGrokBuildSession, runGrokBuildTurn, setGrokBuildSessionId, setGrokBuildToolSource } from "./session.js";
+import {
+	grokBuildStreamIsSide,
+	resetGrokBuildSession,
+	runGrokBuildTurn,
+	setGrokBuildSessionId,
+	setGrokBuildToolSource,
+} from "./session.js";
 
 const MISSING_KEY = "Grok Build needs an API key from GROK_BUILD_API_KEY or /login.";
 
@@ -70,7 +76,10 @@ export function streamGrokBuild(
 		void runGrokBuildSideStream(turn).catch((error) => {
 			if (partial.stopReason !== "stop" && partial.stopReason !== "pending") return;
 			partial.stopReason = "error";
-			partial.errorMessage = scrubGrokBuildText(error instanceof Error ? error.message : String(error), apiKey);
+			partial.errorMessage = scrubGrokBuildText(
+				error instanceof Error ? error.message : String(error),
+				apiKey,
+			);
 			stream.push({ type: "error", reason: "error", error: partial });
 		});
 		return stream;
@@ -78,7 +87,10 @@ export function streamGrokBuild(
 	void runGrokBuildTurn(turn).catch((error) => {
 		if (partial.stopReason !== "stop" && partial.stopReason !== "pending") return;
 		partial.stopReason = "error";
-		partial.errorMessage = scrubGrokBuildText(error instanceof Error ? error.message : String(error), apiKey);
+		partial.errorMessage = scrubGrokBuildText(
+			error instanceof Error ? error.message : String(error),
+			apiKey,
+		);
 		stream.push({ type: "error", reason: "error", error: partial });
 	});
 	return stream;

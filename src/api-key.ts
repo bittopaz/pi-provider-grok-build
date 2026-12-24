@@ -9,10 +9,13 @@ const PLACEHOLDERS = new Set([
 
 export function normalizeGrokBuildApiKey(apiKey: string | undefined): string | undefined {
 	const trimmed = apiKey?.trim();
-	if (!trimmed || PLACEHOLDERS.has(trimmed) || trimmed.endsWith(PLACEHOLDER_SUFFIX)) return undefined;
+	if (!trimmed || PLACEHOLDERS.has(trimmed) || trimmed.endsWith(PLACEHOLDER_SUFFIX))
+		return undefined;
 	return trimmed;
 }
 
 export function resolveGrokBuildApiKey(apiKey: string | undefined): string | undefined {
-	return normalizeGrokBuildApiKey(apiKey) ?? normalizeGrokBuildApiKey(process.env.GROK_BUILD_API_KEY);
+	return (
+		normalizeGrokBuildApiKey(apiKey) ?? normalizeGrokBuildApiKey(process.env.GROK_BUILD_API_KEY)
+	);
 }

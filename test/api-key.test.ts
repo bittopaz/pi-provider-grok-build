@@ -23,7 +23,9 @@ describe("normalizeGrokBuildApiKey", () => {
 		expect(normalizeGrokBuildApiKey("GROK_BUILD_API_KEY")).toBeUndefined();
 		expect(normalizeGrokBuildApiKey("$GROK_BUILD_API_KEY")).toBeUndefined();
 		expect(normalizeGrokBuildApiKey("${GROK_BUILD_API_KEY}")).toBeUndefined();
-		expect(normalizeGrokBuildApiKey("pi-provider-grok-build-grok-build-api-key-placeholder")).toBeUndefined();
+		expect(
+			normalizeGrokBuildApiKey("pi-provider-grok-build-grok-build-api-key-placeholder"),
+		).toBeUndefined();
 	});
 
 	it("returns a trimmed key", () => {
@@ -34,7 +36,9 @@ describe("normalizeGrokBuildApiKey", () => {
 describe("resolveGrokBuildApiKey", () => {
 	it("uses the GROK_BUILD_API_KEY env key when the argument is a placeholder", () => {
 		setEnv("GROK_BUILD_API_KEY", "env-key");
-		expect(resolveGrokBuildApiKey("pi-provider-grok-build-grok-build-api-key-placeholder")).toBe("env-key");
+		expect(resolveGrokBuildApiKey("pi-provider-grok-build-grok-build-api-key-placeholder")).toBe(
+			"env-key",
+		);
 	});
 
 	it("ignores the pre-rename CURSOR_API_KEY env key", () => {

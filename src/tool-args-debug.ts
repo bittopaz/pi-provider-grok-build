@@ -18,14 +18,18 @@ export interface GrokBuildToolArgsDebugEntry {
 	rejected?: boolean;
 }
 
-export function grokBuildToolArgsDebugFile(env: Record<string, string | undefined> = process.env): string {
+export function grokBuildToolArgsDebugFile(
+	env: Record<string, string | undefined> = process.env,
+): string {
 	const override = env[GROK_BUILD_TOOL_ARGS_DEBUG_FILE_ENV]?.trim();
 	if (override) return override;
 	const dir = process.platform === "win32" ? tmpdir() : "/tmp";
 	return join(dir, "grok-build-tool-args-debug.jsonl");
 }
 
-export function grokBuildToolArgsDebugEnabled(env: Record<string, string | undefined> = process.env): boolean {
+export function grokBuildToolArgsDebugEnabled(
+	env: Record<string, string | undefined> = process.env,
+): boolean {
 	const value = env[GROK_BUILD_TOOL_ARGS_DEBUG_ENV];
 	return value !== undefined && !DISABLED_VALUES.has(value.trim().toLowerCase());
 }

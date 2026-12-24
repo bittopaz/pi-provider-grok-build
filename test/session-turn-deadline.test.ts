@@ -21,7 +21,12 @@ vi.mock("@cursor/sdk", () => ({
 import { resetGrokBuildSession, streamGrokBuild } from "../src/provider.js";
 import { setGrokBuildIsolateHost } from "../src/isolate/index.js";
 import { createInProcessIsolateHost } from "../src/isolate/inprocess.js";
-import { GROK_BUILD_TURN_DEADLINE_SECONDS_ENV, TURN_DEADLINE_MS, grokBuildTurnDeadlineOverrideMs, setGrokBuildTurnDeadlineMs } from "../src/session.js";
+import {
+	GROK_BUILD_TURN_DEADLINE_SECONDS_ENV,
+	TURN_DEADLINE_MS,
+	grokBuildTurnDeadlineOverrideMs,
+	setGrokBuildTurnDeadlineMs,
+} from "../src/session.js";
 
 setGrokBuildIsolateHost(createInProcessIsolateHost());
 
@@ -48,13 +53,24 @@ describe("the turn deadline", () => {
 		}));
 		sdk.create.mockResolvedValue({
 			send,
-			getUsage: async () => ({ usage: { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, totalTokens: 0 }, runs: [] }),
+			getUsage: async () => ({
+				usage: {
+					inputTokens: 0,
+					outputTokens: 0,
+					cacheReadTokens: 0,
+					cacheWriteTokens: 0,
+					totalTokens: 0,
+				},
+				runs: [],
+			}),
 			[Symbol.asyncDispose]: async () => undefined,
 		});
 
-		const failed = await streamGrokBuild(model, transcript([
-			{ role: "user", content: "collect the causes", timestamp: 1 },
-		]), { apiKey: "test-key" }).result();
+		const failed = await streamGrokBuild(
+			model,
+			transcript([{ role: "user", content: "collect the causes", timestamp: 1 }]),
+			{ apiKey: "test-key" },
+		).result();
 
 		expect(failed.stopReason).toBe("error");
 		expect(failed.errorMessage).toContain("no completion");
@@ -70,27 +86,44 @@ describe("the turn deadline", () => {
 			});
 			let speak: ((update: { type: string; text?: string }) => void) | undefined;
 			let finish: ((result: { status: "finished"; result: string }) => void) | undefined;
-			const send = vi.fn(async (_text: string, options: {
-				onDelta?: (event: { update: { type: string; text?: string } }) => void;
-			}) => {
-				sendRan?.();
-				speak = (update) => options.onDelta?.({ update });
-				return {
-					wait: () => new Promise<{ status: "finished"; result: string }>((resolve) => {
-						finish = resolve;
-					}),
-					cancel: async () => undefined,
-				};
-			});
+			const send = vi.fn(
+				async (
+					_text: string,
+					options: {
+						onDelta?: (event: { update: { type: string; text?: string } }) => void;
+					},
+				) => {
+					sendRan?.();
+					speak = (update) => options.onDelta?.({ update });
+					return {
+						wait: () =>
+							new Promise<{ status: "finished"; result: string }>((resolve) => {
+								finish = resolve;
+							}),
+						cancel: async () => undefined,
+					};
+				},
+			);
 			sdk.create.mockResolvedValue({
 				send,
-				getUsage: async () => ({ usage: { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, totalTokens: 0 }, runs: [] }),
+				getUsage: async () => ({
+					usage: {
+						inputTokens: 0,
+						outputTokens: 0,
+						cacheReadTokens: 0,
+						cacheWriteTokens: 0,
+						totalTokens: 0,
+					},
+					runs: [],
+				}),
 				[Symbol.asyncDispose]: async () => undefined,
 			});
 
-			const asked = streamGrokBuild(model, transcript([
-				{ role: "user", content: "classify every candidate", timestamp: 1 },
-			]), { apiKey: "test-key" });
+			const asked = streamGrokBuild(
+				model,
+				transcript([{ role: "user", content: "classify every candidate", timestamp: 1 }]),
+				{ apiKey: "test-key" },
+			);
 			await sendStarted;
 			for (let round = 0; round < 5; round += 1) await vi.advanceTimersByTimeAsync(0);
 			// A glm-5p3 max-thinking classification turn streams thinking for its
@@ -128,38 +161,69 @@ describe("the turn deadline", () => {
 			});
 			sdk.create.mockResolvedValue({
 				send,
-				getUsage: async () => ({ usage: { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, totalTokens: 0 }, runs: [] }),
+				getUsage: async () => ({
+					usage: {
+						inputTokens: 0,
+						outputTokens: 0,
+						cacheReadTokens: 0,
+						cacheWriteTokens: 0,
+						totalTokens: 0,
+					},
+					runs: [],
+				}),
 				[Symbol.asyncDispose]: async () => undefined,
 			});
 
-			const asked = streamGrokBuild(model, transcript([
-				{ role: "user", content: "collect the causes", timestamp: 1 },
-			]), { apiKey: "test-key" });
+			const asked = streamGrokBuild(
+				model,
+				transcript([{ role: "user", content: "collect the causes", timestamp: 1 }]),
+				{ apiKey: "test-key" },
+			);
 			await sendStarted;
 			for (let round = 0; round < 5; round += 1) await vi.advanceTimersByTimeAsync(0);
 			await vi.advanceTimersByTimeAsync(TURN_DEADLINE_MS + 5_000);
 			const failed = await asked.result();
 			expect(failed.stopReason).toBe("error");
-			expect(failed.errorMessage).toContain(`no completion for ${Math.round(TURN_DEADLINE_MS / 1000)}s`);
+			expect(failed.errorMessage).toContain(
+				`no completion for ${Math.round(TURN_DEADLINE_MS / 1000)}s`,
+			);
 		} finally {
 			vi.useRealTimers();
 		}
 	}, 10_000);
 
 	it("reads the deadline override in seconds", () => {
-		expect(grokBuildTurnDeadlineOverrideMs({ [GROK_BUILD_TURN_DEADLINE_SECONDS_ENV]: "2" })).toBe(2_000);
-		expect(grokBuildTurnDeadlineOverrideMs({ [GROK_BUILD_TURN_DEADLINE_SECONDS_ENV]: "0.5" })).toBe(500);
-		expect(grokBuildTurnDeadlineOverrideMs({ [GROK_BUILD_TURN_DEADLINE_SECONDS_ENV]: " 7 " })).toBe(7_000);
+		expect(grokBuildTurnDeadlineOverrideMs({ [GROK_BUILD_TURN_DEADLINE_SECONDS_ENV]: "2" })).toBe(
+			2_000,
+		);
+		expect(grokBuildTurnDeadlineOverrideMs({ [GROK_BUILD_TURN_DEADLINE_SECONDS_ENV]: "0.5" })).toBe(
+			500,
+		);
+		expect(grokBuildTurnDeadlineOverrideMs({ [GROK_BUILD_TURN_DEADLINE_SECONDS_ENV]: " 7 " })).toBe(
+			7_000,
+		);
 		expect(grokBuildTurnDeadlineOverrideMs({})).toBeUndefined();
-		expect(grokBuildTurnDeadlineOverrideMs({ [GROK_BUILD_TURN_DEADLINE_SECONDS_ENV]: "" })).toBeUndefined();
-		expect(grokBuildTurnDeadlineOverrideMs({ [GROK_BUILD_TURN_DEADLINE_SECONDS_ENV]: "off" })).toBeUndefined();
-		expect(grokBuildTurnDeadlineOverrideMs({ [GROK_BUILD_TURN_DEADLINE_SECONDS_ENV]: "0" })).toBeUndefined();
-		expect(grokBuildTurnDeadlineOverrideMs({ [GROK_BUILD_TURN_DEADLINE_SECONDS_ENV]: "-5" })).toBeUndefined();
+		expect(
+			grokBuildTurnDeadlineOverrideMs({ [GROK_BUILD_TURN_DEADLINE_SECONDS_ENV]: "" }),
+		).toBeUndefined();
+		expect(
+			grokBuildTurnDeadlineOverrideMs({ [GROK_BUILD_TURN_DEADLINE_SECONDS_ENV]: "off" }),
+		).toBeUndefined();
+		expect(
+			grokBuildTurnDeadlineOverrideMs({ [GROK_BUILD_TURN_DEADLINE_SECONDS_ENV]: "0" }),
+		).toBeUndefined();
+		expect(
+			grokBuildTurnDeadlineOverrideMs({ [GROK_BUILD_TURN_DEADLINE_SECONDS_ENV]: "-5" }),
+		).toBeUndefined();
 		// A sub-millisecond value rounds to a zero deadline, so it is rejected,
 		// and a value past the timer ceiling stops at the ceiling instead of
-			// collapsing onto an immediate fire.
-		expect(grokBuildTurnDeadlineOverrideMs({ [GROK_BUILD_TURN_DEADLINE_SECONDS_ENV]: "0.0001" })).toBeUndefined();
-		expect(grokBuildTurnDeadlineOverrideMs({ [GROK_BUILD_TURN_DEADLINE_SECONDS_ENV]: "1e9" })).toBe(2_147_483_647);
+		// collapsing onto an immediate fire.
+		expect(
+			grokBuildTurnDeadlineOverrideMs({ [GROK_BUILD_TURN_DEADLINE_SECONDS_ENV]: "0.0001" }),
+		).toBeUndefined();
+		expect(grokBuildTurnDeadlineOverrideMs({ [GROK_BUILD_TURN_DEADLINE_SECONDS_ENV]: "1e9" })).toBe(
+			2_147_483_647,
+		);
 	});
 
 	it("arms the env override when no deadline is pinned", async () => {
@@ -180,13 +244,24 @@ describe("the turn deadline", () => {
 			});
 			sdk.create.mockResolvedValue({
 				send,
-				getUsage: async () => ({ usage: { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, totalTokens: 0 }, runs: [] }),
+				getUsage: async () => ({
+					usage: {
+						inputTokens: 0,
+						outputTokens: 0,
+						cacheReadTokens: 0,
+						cacheWriteTokens: 0,
+						totalTokens: 0,
+					},
+					runs: [],
+				}),
 				[Symbol.asyncDispose]: async () => undefined,
 			});
 
-			const asked = streamGrokBuild(model, transcript([
-				{ role: "user", content: "collect the causes", timestamp: 1 },
-			]), { apiKey: "test-key" });
+			const asked = streamGrokBuild(
+				model,
+				transcript([{ role: "user", content: "collect the causes", timestamp: 1 }]),
+				{ apiKey: "test-key" },
+			);
 			await sendStarted;
 			for (let round = 0; round < 5; round += 1) await vi.advanceTimersByTimeAsync(0);
 			await vi.advanceTimersByTimeAsync(95_000);
@@ -217,13 +292,24 @@ describe("the turn deadline", () => {
 			});
 			sdk.create.mockResolvedValue({
 				send,
-				getUsage: async () => ({ usage: { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, totalTokens: 0 }, runs: [] }),
+				getUsage: async () => ({
+					usage: {
+						inputTokens: 0,
+						outputTokens: 0,
+						cacheReadTokens: 0,
+						cacheWriteTokens: 0,
+						totalTokens: 0,
+					},
+					runs: [],
+				}),
 				[Symbol.asyncDispose]: async () => undefined,
 			});
 
-			const asked = streamGrokBuild(model, transcript([
-				{ role: "user", content: "collect the causes", timestamp: 1 },
-			]), { apiKey: "test-key" });
+			const asked = streamGrokBuild(
+				model,
+				transcript([{ role: "user", content: "collect the causes", timestamp: 1 }]),
+				{ apiKey: "test-key" },
+			);
 			await sendStarted;
 			for (let round = 0; round < 5; round += 1) await vi.advanceTimersByTimeAsync(0);
 			// The pinned 20ms bound fires inside this second. Had the env won,

@@ -43,10 +43,14 @@ async function runNpm(args) {
 }
 
 async function runBuild() {
-	const { stderr, stdout } = await execFile(process.execPath, [join(process.cwd(), "scripts", "build.mjs")], {
-		cwd: process.cwd(),
-		maxBuffer: 20 * 1024 * 1024,
-	});
+	const { stderr, stdout } = await execFile(
+		process.execPath,
+		[join(process.cwd(), "scripts", "build.mjs")],
+		{
+			cwd: process.cwd(),
+			maxBuffer: 20 * 1024 * 1024,
+		},
+	);
 	if (stdout) process.stdout.write(stdout);
 	if (stderr) process.stderr.write(stderr);
 }

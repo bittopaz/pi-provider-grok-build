@@ -27,8 +27,20 @@ import {
 import { grokBuildModelSelection } from "./models.js";
 import { logGrokBuildToolArgs } from "./tool-args-debug.js";
 import { grokBuildTurnTraceEnabled, traceGrokBuildTurn } from "./turn-trace.js";
-import { grokBuildIsolateHost, type GrokBuildIsolate, type GrokBuildIsolateRun, type IsolateTool } from "./isolate/index.js";
-import { buildGrokBuildPrompt, grokBuildMessageMark, grokBuildPendingUserText, grokBuildPromptImages, grokBuildReplayBudgetChars, REPLAY_CHARS_PER_TOKEN } from "./prompt.js";
+import {
+	grokBuildIsolateHost,
+	type GrokBuildIsolate,
+	type GrokBuildIsolateRun,
+	type IsolateTool,
+} from "./isolate/index.js";
+import {
+	buildGrokBuildPrompt,
+	grokBuildMessageMark,
+	grokBuildPendingUserText,
+	grokBuildPromptImages,
+	grokBuildReplayBudgetChars,
+	REPLAY_CHARS_PER_TOKEN,
+} from "./prompt.js";
 import { applyCatalogCost, applyModelCalls, type ModelCallTokens } from "./usage.js";
 
 export const ABORTED = "Grok Build request was aborted.";
@@ -37,11 +49,14 @@ export const ABORTED = "Grok Build request was aborted.";
 // retry a failed turn by matching the error text against its retryable
 // provider-error pattern (isRetryableAssistantError in @earendil-works/pi-ai),
 // and a wording that matches nothing leaves the turn failed with no retry.
-const NO_REPLY_REWRITE = "Grok Build server error: the model ended its turn without a reply and started rewriting it; the run was cancelled so the session can retry.";
+const NO_REPLY_REWRITE =
+	"Grok Build server error: the model ended its turn without a reply and started rewriting it; the run was cancelled so the session can retry.";
 
-const TOOL_STORM_REWRITE = "Grok Build server error: the model ended its turn while a tool was running and started rewriting it; the run was cancelled so the session can retry.";
+const TOOL_STORM_REWRITE =
+	"Grok Build server error: the model ended its turn while a tool was running and started rewriting it; the run was cancelled so the session can retry.";
 
-const VANISHED_STEP = "Grok Build server error: the model finished a tool call Pi never received; the run was cancelled so the session can retry.";
+const VANISHED_STEP =
+	"Grok Build server error: the model finished a tool call Pi never received; the run was cancelled so the session can retry.";
 
 export type GrokBuildToolSpec = {
 	name: string;
@@ -237,7 +252,8 @@ export async function resetGrokBuildSession(): Promise<void> {
 	await dispose();
 }
 
-type SteerPlan = { kind: "keep" } | { kind: "switch"; run: GrokBuildIsolateRun } | { kind: "followup" };
+type SteerPlan =
+	{ kind: "keep" } | { kind: "switch"; run: GrokBuildIsolateRun } | { kind: "followup" };
 
 const followUpSteer: SteerPlan = { kind: "followup" };
 
@@ -303,7 +319,9 @@ export async function runGrokBuildTurn(turn: GrokBuildTurn): Promise<void> {
 			if (steered.kind === "keep") {
 				// The steered text prefills silently on the run that took it, so
 				// it earns the same prefill allowance a send earns.
-				extendGrokBuildTurnDeadline(grokBuildPrefillAllowanceMs(steer.length, turn.model.contextWindow));
+				extendGrokBuildTurnDeadline(
+					grokBuildPrefillAllowanceMs(steer.length, turn.model.contextWindow),
+				);
 				await resumeParked(turn);
 				if (run) startDrive(run, driveToken, turn);
 				return;
@@ -311,7 +329,9 @@ export async function runGrokBuildTurn(turn: GrokBuildTurn): Promise<void> {
 			if (steered.kind === "switch") {
 				held.text = "";
 				clearHeldThinking();
-				extendGrokBuildTurnDeadline(grokBuildPrefillAllowanceMs(steer.length, turn.model.contextWindow));
+				extendGrokBuildTurnDeadline(
+					grokBuildPrefillAllowanceMs(steer.length, turn.model.contextWindow),
+				);
 				if (live) live.run = steered.run;
 				await resumeParked(turn);
 				startDrive(steered.run, driveToken, turn);
@@ -328,7 +348,13 @@ export async function runGrokBuildTurn(turn: GrokBuildTurn): Promise<void> {
 		}
 
 		if (parks.size > 0) {
-			rejectParks(signal?.aborted ? ABORTED : storming ? TOOL_STORM_REWRITE : "Grok Build tool call was abandoned.");
+			rejectParks(
+				signal?.aborted
+					? ABORTED
+					: storming
+						? TOOL_STORM_REWRITE
+						: "Grok Build tool call was abandoned.",
+			);
 			await dispose();
 			if (signal?.aborted) {
 				await failAborted(turn);
@@ -337,10 +363,11 @@ export async function runGrokBuildTurn(turn: GrokBuildTurn): Promise<void> {
 		}
 
 		const active = live;
-		const continuation = active !== undefined
-			&& active.key === key
-			&& active.system === system
-			&& continues(turn.messages, active.seen);
+		const continuation =
+			active !== undefined &&
+			active.key === key &&
+			active.system === system &&
+			continues(turn.messages, active.seen);
 		if (!continuation) {
 			await dispose();
 			usageModel = turn.model;
@@ -355,7 +382,10 @@ export async function runGrokBuildTurn(turn: GrokBuildTurn): Promise<void> {
 		const pending = turn.messages.slice(agent.seen.length);
 		const prompt = continuation
 			? grokBuildPendingUserText(pending)
-			: buildGrokBuildPrompt(turn.messages, grokBuildReplayBudgetChars(turn.model.contextWindow, turn.model.maxTokens));
+			: buildGrokBuildPrompt(
+					turn.messages,
+					grokBuildReplayBudgetChars(turn.model.contextWindow, turn.model.maxTokens),
+				);
 		if (continuation && prompt.trim() === "") {
 			fail(turn, "Grok Build has no new user text.");
 			return;
@@ -369,7 +399,9 @@ export async function runGrokBuildTurn(turn: GrokBuildTurn): Promise<void> {
 		// earns. A continuation sends only the new user text onto a cached
 		// prefix, so its allowance is that text alone.
 		extendGrokBuildTurnDeadline(grokBuildPrefillAllowanceMs(text.length, turn.model.contextWindow));
-		const imageSource = continuation ? pending.filter((message) => message.role === "user") : turn.messages;
+		const imageSource = continuation
+			? pending.filter((message) => message.role === "user")
+			: turn.messages;
 		const images = grokBuildPromptImages(imageSource);
 		const message: string | SDKUserMessage = images.length > 0 ? { text, images } : text;
 		const current = openSink(turn);
@@ -422,7 +454,10 @@ export async function runGrokBuildTurn(turn: GrokBuildTurn): Promise<void> {
 // A call whose translated Pi arguments miss a required field never parks. An empty
 // delivery keeps the misnesting error. The check runs after translation, so an edit
 // whose hunks supply the path still parks.
-function rejectionForMissingRequired(spec: GrokBuildToolSpec, args: Record<string, SDKJsonValue>): string | undefined {
+function rejectionForMissingRequired(
+	spec: GrokBuildToolSpec,
+	args: Record<string, SDKJsonValue>,
+): string | undefined {
 	const required = spec.inputSchema?.required;
 	if (!Array.isArray(required)) return undefined;
 	const fields: string[] = [];
@@ -437,14 +472,21 @@ function rejectionForMissingRequired(spec: GrokBuildToolSpec, args: Record<strin
 	const records = args === null || typeof args !== "object" ? [{}] : piToolCalls(spec.name, args);
 	const missing = fields.filter((field) => records.some((record) => record[field] === undefined));
 	if (missing.length === 0) return undefined;
-	const carriesFields = args !== null && typeof args === "object" && !Array.isArray(args) && Object.keys(args).length > 0;
+	const carriesFields =
+		args !== null &&
+		typeof args === "object" &&
+		!Array.isArray(args) &&
+		Object.keys(args).length > 0;
 	if (!carriesFields) {
 		return `The ${spec.name} tool call arrived with no arguments. It requires ${missing.join(", ")}. Send the tool's parameters inside the arguments object of the tool call, not as fields beside the tool name.`;
 	}
 	return `The ${spec.name} tool call is missing required parameter${missing.length > 1 ? "s" : ""}: ${missing.join(", ")}. Call it again with every required parameter inside the arguments object.`;
 }
 
-function customTools(specs: readonly GrokBuildToolSpec[], signal: AbortSignal | undefined): Record<string, IsolateTool> {
+function customTools(
+	specs: readonly GrokBuildToolSpec[],
+	signal: AbortSignal | undefined,
+): Record<string, IsolateTool> {
 	const tools: Record<string, IsolateTool> = {};
 	for (const spec of specs) {
 		tools[spec.name] = {
@@ -485,13 +527,25 @@ function customTools(specs: readonly GrokBuildToolSpec[], signal: AbortSignal | 
 						if (namedId) answeredIds.add(namedId);
 						rejectedIds.add(rejectId);
 					}
-					void traceGrokBuildTurn("execute", { name: spec.name, late: !sink || sink.closed, rejected: true });
-					void logGrokBuildToolArgs({ toolCallId: rejectId, name: spec.name, raw: args, translated: {}, rejected: true });
+					void traceGrokBuildTurn("execute", {
+						name: spec.name,
+						late: !sink || sink.closed,
+						rejected: true,
+					});
+					void logGrokBuildToolArgs({
+						toolCallId: rejectId,
+						name: spec.name,
+						raw: args,
+						translated: {},
+						rejected: true,
+					});
 					resolveResult({
-						content: [{
-							type: "text",
-							text: rejectedText,
-						}],
+						content: [
+							{
+								type: "text",
+								text: rejectedText,
+							},
+						],
 						isError: true,
 					});
 					// A rejection can complete the announced set, so delivery must be re-armed.
@@ -501,7 +555,9 @@ function customTools(specs: readonly GrokBuildToolSpec[], signal: AbortSignal | 
 				if (!sink || sink.closed) {
 					void traceGrokBuildTurn("execute", { name: spec.name, late: true });
 					resolveResult({
-						content: [{ type: "text", text: "Grok Build tool call arrived after its step was delivered." }],
+						content: [
+							{ type: "text", text: "Grok Build tool call arrived after its step was delivered." },
+						],
 						isError: true,
 					});
 					return promise;
@@ -569,18 +625,27 @@ function resolvePark(message: ToolResultMessage): void {
 	park.resolve(sdkResult(message));
 }
 
-function combinedEditResult(ids: readonly string[], results: ReadonlyMap<string, ToolResultMessage>): SDKCustomToolResult {
+function combinedEditResult(
+	ids: readonly string[],
+	results: ReadonlyMap<string, ToolResultMessage>,
+): SDKCustomToolResult {
 	const texts: string[] = [];
 	let failed = false;
 	for (const id of ids) {
 		const message = results.get(id);
 		if (!message) continue;
 		if (message.isError) failed = true;
-		const text = message.content.flatMap((block) => block.type === "text" ? [block.text] : []).join("\n");
+		const text = message.content
+			.flatMap((block) => (block.type === "text" ? [block.text] : []))
+			.join("\n");
 		if (text.length > 0) texts.push(text);
 	}
 	const body = texts.join("\n");
-	if (failed) return { content: [{ type: "text", text: body.length > 0 ? body : "Tool failed." }], isError: true };
+	if (failed)
+		return {
+			content: [{ type: "text", text: body.length > 0 ? body : "Tool failed." }],
+			isError: true,
+		};
 	return body;
 }
 
@@ -595,7 +660,10 @@ function sdkResult(message: ToolResultMessage): SDKCustomToolResult {
 		}
 	}
 	if (message.isError) {
-		return { content: blocks.length > 0 ? blocks : [{ type: "text", text: "Tool failed." }], isError: true };
+		return {
+			content: blocks.length > 0 ? blocks : [{ type: "text", text: "Tool failed." }],
+			isError: true,
+		};
 	}
 	const only = blocks[0];
 	if (blocks.length === 1 && only?.type === "text") return only.text;
@@ -683,7 +751,9 @@ export function setGrokBuildTurnDeadlineMs(ms: number | undefined): void {
 
 // The env holds the bound in seconds, because a person tunes it at a shell
 // prompt. An empty or invalid value keeps the built-in bound.
-export function grokBuildTurnDeadlineOverrideMs(env: Record<string, string | undefined> = process.env): number | undefined {
+export function grokBuildTurnDeadlineOverrideMs(
+	env: Record<string, string | undefined> = process.env,
+): number | undefined {
 	const raw = env[GROK_BUILD_TURN_DEADLINE_SECONDS_ENV]?.trim();
 	if (!raw) return undefined;
 	const seconds = Number(raw);
@@ -712,7 +782,10 @@ function fireGrokBuildTurnDeadline(): void {
 		if (!current) turnDeadlineTimer = setTimeout(fireGrokBuildTurnDeadline, turnDeadlineBoundMs);
 		return;
 	}
-	finishError(current, `Grok Build turn timed out: no completion for ${Math.round(turnDeadlineBoundMs / 1000)}s. The turn was failed and the agent disposed.`);
+	finishError(
+		current,
+		`Grok Build turn timed out: no completion for ${Math.round(turnDeadlineBoundMs / 1000)}s. The turn was failed and the agent disposed.`,
+	);
 	void dispose();
 }
 
@@ -769,8 +842,11 @@ function armStall(): void {
 }
 
 function announcedSetParked(fresh: readonly Park[]): boolean {
-	return expectedToolCount !== undefined && expectedToolCount > 0
-		&& fresh.length + rejectedIds.size >= expectedToolCount;
+	return (
+		expectedToolCount !== undefined &&
+		expectedToolCount > 0 &&
+		fresh.length + rejectedIds.size >= expectedToolCount
+	);
 }
 
 function scheduleFlush(): void {
@@ -856,7 +932,8 @@ function tornTail(text: string): string | undefined {
 // UAX #11 already renders with its own advance, so nothing is added after
 // it. Any other terminal is narrow and leaves no visible gap, so the space
 // supplies one.
-const SELF_SEPARATING = /[\u1100-\u115F\u2E80-\u303E\u3041-\u33FF\u3400-\u4DBF\u4E00-\u9FFF\uA000-\uA4CF\uA960-\uA97F\uAC00-\uD7A3\uF900-\uFAFF\uFE10-\uFE19\uFE30-\uFE6F\uFF00-\uFF60\uFFE0-\uFFE6]/u;
+const SELF_SEPARATING =
+	/[\u1100-\u115F\u2E80-\u303E\u3041-\u33FF\u3400-\u4DBF\u4E00-\u9FFF\uA000-\uA4CF\uA960-\uA97F\uAC00-\uD7A3\uF900-\uFAFF\uFE10-\uFE19\uFE30-\uFE6F\uFF00-\uFF60\uFFE0-\uFFE6]/u;
 
 function stepBoundaryGap(existing: string, delta: string): string {
 	if (existing.length === 0) return "";
@@ -890,7 +967,11 @@ function flushParks(): void {
 	if (!current || current.closed) return;
 	const fresh = freshParks();
 	if (fresh.length === 0) return;
-	if (expectedToolCount !== undefined && expectedToolCount > 0 && fresh.length + rejectedIds.size < expectedToolCount) {
+	if (
+		expectedToolCount !== undefined &&
+		expectedToolCount > 0 &&
+		fresh.length + rejectedIds.size < expectedToolCount
+	) {
 		void traceGrokBuildTurn("flush-held", { fresh: fresh.length, expected: expectedToolCount });
 		return;
 	}
@@ -929,14 +1010,19 @@ function flushParks(): void {
 	for (const park of fresh) {
 		park.emitted = true;
 		const calls = piToolCalls(park.name, park.args);
-		const ids = calls.map((_, index) => index === 0 ? park.id : `${park.id}:${String(index)}`);
+		const ids = calls.map((_, index) => (index === 0 ? park.id : `${park.id}:${String(index)}`));
 		if (calls.length > 1) {
 			const split: SplitEdit = { park, ids, results: new Map() };
 			for (const id of ids) splitEdits.set(id, split);
 		}
 		calls.forEach((toolArguments, index) => {
 			const id = ids[index] ?? park.id;
-			void logGrokBuildToolArgs({ toolCallId: id, name: park.name, raw: park.args, translated: toolArguments });
+			void logGrokBuildToolArgs({
+				toolCallId: id,
+				name: park.name,
+				raw: park.args,
+				translated: toolArguments,
+			});
 			const call: ToolCall = {
 				type: "toolCall",
 				id,
@@ -946,7 +1032,12 @@ function flushParks(): void {
 			current.partial.content.push(call);
 			const at = current.partial.content.length - 1;
 			current.stream.push({ type: "toolcall_start", contentIndex: at, partial: current.partial });
-			current.stream.push({ type: "toolcall_end", contentIndex: at, toolCall: call, partial: current.partial });
+			current.stream.push({
+				type: "toolcall_end",
+				contentIndex: at,
+				toolCall: call,
+				partial: current.partial,
+			});
 		});
 	}
 	current.partial.stopReason = "toolUse";
@@ -1091,11 +1182,20 @@ function dumpVanishedCall(
 		const dir = grokBuildTempDir("vanished-call");
 		mkdirSync(dir, { recursive: true });
 		const file = join(dir, randomUUID() + ".json");
-		writeFileSync(file, scrub(JSON.stringify({
-			callId: id,
-			startedToolCall: payloads?.started,
-			completedToolCall: payloads?.completed,
-		}, null, 2)));
+		writeFileSync(
+			file,
+			scrub(
+				JSON.stringify(
+					{
+						callId: id,
+						startedToolCall: payloads?.started,
+						completedToolCall: payloads?.completed,
+					},
+					null,
+					2,
+				),
+			),
+		);
 		return file;
 	} catch {
 		return "";
@@ -1106,11 +1206,15 @@ function applyUpdate(update: InteractionUpdate, turn: GrokBuildTurn): void {
 	void traceGrokBuildTurn(DELTA_TYPES.has(update.type) ? "delta" : "update", {
 		type: update.type,
 		...(update.type === "tool-requests-listed" ? { callCount: update.callCount } : {}),
-		...(update.type === "tool-call-started" || update.type === "tool-call-completed" ? {
-			callId: update.callId,
-			tool: update.toolCall?.type ?? "",
-			...(update.type === "tool-call-completed" ? { hasResult: update.toolCall?.result !== undefined } : {}),
-		} : {}),
+		...(update.type === "tool-call-started" || update.type === "tool-call-completed"
+			? {
+					callId: update.callId,
+					tool: update.toolCall?.type ?? "",
+					...(update.type === "tool-call-completed"
+						? { hasResult: update.toolCall?.result !== undefined }
+						: {}),
+				}
+			: {}),
 	});
 	void turn.options?.onProviderStreamEvent?.(update, turn.model);
 	// A full announced set still has to be delivered after the step opens.
@@ -1189,13 +1293,19 @@ function applyUpdate(update: InteractionUpdate, turn: GrokBuildTurn): void {
 	}
 	if (update.type === "tool-call-started") {
 		if (update.callId !== undefined) {
-			startedCalls.set(update.callId, { ...startedCalls.get(update.callId), started: update.toolCall });
+			startedCalls.set(update.callId, {
+				...startedCalls.get(update.callId),
+				started: update.toolCall,
+			});
 		}
 		return;
 	}
 	if (update.type === "tool-call-completed") {
 		if (update.callId !== undefined) {
-			startedCalls.set(update.callId, { ...startedCalls.get(update.callId), completed: update.toolCall });
+			startedCalls.set(update.callId, {
+				...startedCalls.get(update.callId),
+				completed: update.toolCall,
+			});
 		}
 		return;
 	}
@@ -1264,11 +1374,7 @@ function applyUpdate(update: InteractionUpdate, turn: GrokBuildTurn): void {
 		// the run, so the message closes and the session can retry. An
 		// announced tool set or a parked call is never a rewrite; the flush
 		// machinery owns that step.
-		if (
-			current.turnEnded
-			&& expectedToolCount === undefined
-			&& freshParks().length === 0
-		) {
+		if (current.turnEnded && expectedToolCount === undefined && freshParks().length === 0) {
 			if (current.sawText) cutRegeneratedAnswer(current);
 			else failWithoutReply(current, NO_REPLY_REWRITE);
 			return;
@@ -1281,11 +1387,11 @@ function applyUpdate(update: InteractionUpdate, turn: GrokBuildTurn): void {
 		// the thinking is kept as the message's own. The events mark the
 		// shape so the next incident shows what followed it.
 		if (
-			!current.stepInterleaved
-			&& current.answerStreamed
-			&& current.stepHasAnswer
-			&& expectedToolCount === undefined
-			&& freshParks().length === 0
+			!current.stepInterleaved &&
+			current.answerStreamed &&
+			current.stepHasAnswer &&
+			expectedToolCount === undefined &&
+			freshParks().length === 0
 		) {
 			current.stepInterleaved = true;
 			void traceGrokBuildTurn("interleave");
@@ -1348,7 +1454,9 @@ function startDrive(run: GrokBuildIsolateRun, token: number, turn: GrokBuildTurn
 				return;
 			}
 			const catalogOnMessage = settleCalls(current.partial.usage, usageModel);
-			const billed = await (live?.agent.getUsage() ?? Promise.resolve(undefined)).catch(() => undefined);
+			const billed = await (live?.agent.getUsage() ?? Promise.resolve(undefined)).catch(
+				() => undefined,
+			);
 			if (token !== driveToken || current.closed) {
 				if (!current.closed) catalogDollarsEmitted -= catalogOnMessage;
 				return;
@@ -1358,7 +1466,8 @@ function startDrive(run: GrokBuildIsolateRun, token: number, turn: GrokBuildTurn
 			if (billed?.cost && rawCents !== undefined && (rawCents > rawCentsApplied || zeroRaw)) {
 				const deltaDollars = (rawCents - rawCentsApplied) / 100;
 				rawCentsApplied = rawCents;
-				const priorCatalog = catalogDollarsEmitted - catalogOnMessage + (zeroRaw ? catalogDollarsUnbilled : 0);
+				const priorCatalog =
+					catalogDollarsEmitted - catalogOnMessage + (zeroRaw ? catalogDollarsUnbilled : 0);
 				current.partial.usage.cost.total = deltaDollars - priorCatalog;
 				current.partial.usage.cost.totalFromProvider = true;
 				catalogDollarsEmitted = 0;
@@ -1566,7 +1675,12 @@ function errorText(error: unknown, scrub: (text: string) => string): string {
 export function promptText(payload: unknown, fallback: string): string {
 	if (payload === undefined) return fallback;
 	if (typeof payload === "string") return payload;
-	if (typeof payload === "object" && payload !== null && "text" in payload && typeof payload.text === "string") {
+	if (
+		typeof payload === "object" &&
+		payload !== null &&
+		"text" in payload &&
+		typeof payload.text === "string"
+	) {
 		return payload.text;
 	}
 	return fallback;
@@ -1609,7 +1723,12 @@ export class OpenBlocks {
 		const block = this.partial.content[this.textIndex];
 		if (block?.type !== "text") return;
 		block.text += delta;
-		this.stream.push({ type: "text_delta", contentIndex: this.textIndex, delta, partial: this.partial });
+		this.stream.push({
+			type: "text_delta",
+			contentIndex: this.textIndex,
+			delta,
+			partial: this.partial,
+		});
 	}
 
 	appendThinking(delta: string): void {
@@ -1617,12 +1736,21 @@ export class OpenBlocks {
 		if (this.thinkingIndex === undefined) {
 			this.partial.content.push({ type: "thinking", thinking: "" });
 			this.thinkingIndex = this.partial.content.length - 1;
-			this.stream.push({ type: "thinking_start", contentIndex: this.thinkingIndex, partial: this.partial });
+			this.stream.push({
+				type: "thinking_start",
+				contentIndex: this.thinkingIndex,
+				partial: this.partial,
+			});
 		}
 		const block = this.partial.content[this.thinkingIndex];
 		if (block?.type !== "thinking") return;
 		block.thinking += delta;
-		this.stream.push({ type: "thinking_delta", contentIndex: this.thinkingIndex, delta, partial: this.partial });
+		this.stream.push({
+			type: "thinking_delta",
+			contentIndex: this.thinkingIndex,
+			delta,
+			partial: this.partial,
+		});
 	}
 
 	// A completed thinking segment ends nothing: the block stays open and the
@@ -1633,13 +1761,23 @@ export class OpenBlocks {
 		if (this.thinkingIndex !== undefined) {
 			const block = this.partial.content[this.thinkingIndex];
 			if (block?.type === "thinking") {
-				this.stream.push({ type: "thinking_end", contentIndex: this.thinkingIndex, content: block.thinking, partial: this.partial });
+				this.stream.push({
+					type: "thinking_end",
+					contentIndex: this.thinkingIndex,
+					content: block.thinking,
+					partial: this.partial,
+				});
 			}
 		}
 		if (this.textIndex !== undefined) {
 			const block = this.partial.content[this.textIndex];
 			if (block?.type === "text") {
-				this.stream.push({ type: "text_end", contentIndex: this.textIndex, content: block.text, partial: this.partial });
+				this.stream.push({
+					type: "text_end",
+					contentIndex: this.textIndex,
+					content: block.text,
+					partial: this.partial,
+				});
 			}
 		}
 	}

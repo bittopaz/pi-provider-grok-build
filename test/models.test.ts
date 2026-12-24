@@ -12,7 +12,13 @@ vi.mock("@cursor/sdk", () => ({
 	Cursor: { models: { list: sdk.list } },
 }));
 
-import { FALLBACK_CURSOR_MODEL_ID, grokBuildModelFromListItem, grokBuildModelSelection, loadGrokBuildModels, rememberedGrokBuildModels } from "../src/models.js";
+import {
+	FALLBACK_CURSOR_MODEL_ID,
+	grokBuildModelFromListItem,
+	grokBuildModelSelection,
+	loadGrokBuildModels,
+	rememberedGrokBuildModels,
+} from "../src/models.js";
 import { writeCachedGrokBuildModels } from "../src/model-cache.js";
 
 function listTokenCount(count: number): string {
@@ -64,28 +70,22 @@ describe("loadGrokBuildModels", () => {
 			{
 				id: "grok-4.7",
 				displayName: "Grok 4.7",
-				parameters: [{
-					id: "reasoning_effort",
-					values: [
-						{ value: "low" },
-						{ value: "medium" },
-						{ value: "high" },
-						{ value: "xhigh" },
-					],
-				}],
+				parameters: [
+					{
+						id: "reasoning_effort",
+						values: [{ value: "low" }, { value: "medium" }, { value: "high" }, { value: "xhigh" }],
+					},
+				],
 			},
 			{
 				id: "deepseek-v41-flash-1017",
 				displayName: "DeepSeek",
-				parameters: [{
-					id: "reasoning_effort",
-					values: [
-						{ value: "none" },
-						{ value: "low" },
-						{ value: "high" },
-						{ value: "max" },
-					],
-				}],
+				parameters: [
+					{
+						id: "reasoning_effort",
+						values: [{ value: "none" }, { value: "low" }, { value: "high" }, { value: "max" }],
+					},
+				],
 			},
 			{
 				id: "composer-2.5",
@@ -130,14 +130,42 @@ describe("loadGrokBuildModels", () => {
 
 	it("publishes the context window, thinking flag, and image input Pi lists", async () => {
 		const catalog = [
-			{ id: "composer-2.5", displayName: "Composer 2.5", parameters: [parameter("fast", ["false", "true"])] },
-			{ id: "deepseek-v41-flash-1017", displayName: "DeepSeek", parameters: [parameter("reasoning_effort", ["none", "low", "medium", "high", "max"])] },
+			{
+				id: "composer-2.5",
+				displayName: "Composer 2.5",
+				parameters: [parameter("fast", ["false", "true"])],
+			},
+			{
+				id: "deepseek-v41-flash-1017",
+				displayName: "DeepSeek",
+				parameters: [parameter("reasoning_effort", ["none", "low", "medium", "high", "max"])],
+			},
 			{ id: "default", displayName: "Auto" },
-			{ id: "glm-5.2", displayName: "GLM 5.2", parameters: [parameter("reasoning", ["high", "max"])] },
-			{ id: "glm-5p3", displayName: "GLM 5.3", parameters: [parameter("reasoning", ["low", "high", "max"])] },
-			{ id: "glm-5p3-flash", displayName: "GLM 5.3 Flash", parameters: [parameter("reasoning", ["low", "high", "max"])] },
-			{ id: "grok-4.5", displayName: "Grok 4.5", parameters: [parameter("effort", ["low", "medium", "high"])] },
-			{ id: "grok-4.6", displayName: "Grok 4.6", parameters: [parameter("effort", ["low", "medium", "high", "xhigh"])] },
+			{
+				id: "glm-5.2",
+				displayName: "GLM 5.2",
+				parameters: [parameter("reasoning", ["high", "max"])],
+			},
+			{
+				id: "glm-5p3",
+				displayName: "GLM 5.3",
+				parameters: [parameter("reasoning", ["low", "high", "max"])],
+			},
+			{
+				id: "glm-5p3-flash",
+				displayName: "GLM 5.3 Flash",
+				parameters: [parameter("reasoning", ["low", "high", "max"])],
+			},
+			{
+				id: "grok-4.5",
+				displayName: "Grok 4.5",
+				parameters: [parameter("effort", ["low", "medium", "high"])],
+			},
+			{
+				id: "grok-4.6",
+				displayName: "Grok 4.6",
+				parameters: [parameter("effort", ["low", "medium", "high", "xhigh"])],
+			},
 			{
 				id: "grok-4.7",
 				displayName: "Grok 4.7",
@@ -148,7 +176,11 @@ describe("loadGrokBuildModels", () => {
 				],
 			},
 			{ id: "kimi-k2.7-code", displayName: "Kimi K2.7 Code" },
-			{ id: "kimi-k3", displayName: "Kimi K3", parameters: [parameter("reasoning", ["low", "high", "max"])] },
+			{
+				id: "kimi-k3",
+				displayName: "Kimi K3",
+				parameters: [parameter("reasoning", ["low", "high", "max"])],
+			},
 		];
 		const expected = [
 			["composer-2.5", "200K", "no"],
@@ -165,7 +197,8 @@ describe("loadGrokBuildModels", () => {
 		] as const;
 		const rows = catalog.map((item) => {
 			const model = grokBuildModelFromListItem(item);
-			if (model.type === "image" || model.type === "classifier") throw new Error("expected a chat model");
+			if (model.type === "image" || model.type === "classifier")
+				throw new Error("expected a chat model");
 			return [
 				model.id,
 				listTokenCount(model.contextWindow),
@@ -174,7 +207,9 @@ describe("loadGrokBuildModels", () => {
 				model.input.includes("image") ? "yes" : "no",
 			];
 		});
-		expect(rows).toEqual(expected.map(([id, context, thinking]) => [id, context, thinking, "16.4K", "yes"]));
+		expect(rows).toEqual(
+			expected.map(([id, context, thinking]) => [id, context, thinking, "16.4K", "yes"]),
+		);
 		const grokItem = catalog.find((item) => item.id === "grok-4.7");
 		if (!grokItem) throw new Error("missing grok-4.7");
 		const grok = grokBuildModelFromListItem(grokItem);
@@ -214,9 +249,11 @@ describe("loadGrokBuildModels", () => {
 
 	it("stops waiting when the list never answers and falls back to the saved catalog", async () => {
 		const dir = tempDir();
-		writeCachedGrokBuildModels("test-key", [
-			{ id: "saved-model", displayName: "Saved Model" },
-		], dir);
+		writeCachedGrokBuildModels(
+			"test-key",
+			[{ id: "saved-model", displayName: "Saved Model" }],
+			dir,
+		);
 		sdk.list.mockImplementation(() => new Promise(() => undefined));
 		const models = await loadGrokBuildModels("test-key", dir, { deadlineMs: 50 });
 		expect(models.map((item) => item.id)).toEqual(["saved-model"]);
@@ -231,7 +268,10 @@ describe("loadGrokBuildModels", () => {
 	it("hands the list call the refresh signal", async () => {
 		sdk.list.mockResolvedValue([]);
 		const controller = new AbortController();
-		await loadGrokBuildModels("test-key", undefined, { signal: controller.signal, deadlineMs: 1_000 });
+		await loadGrokBuildModels("test-key", undefined, {
+			signal: controller.signal,
+			deadlineMs: 1_000,
+		});
 		expect(sdk.list).toHaveBeenCalledWith({ apiKey: "test-key", signal: controller.signal });
 	});
 
@@ -247,7 +287,9 @@ describe("loadGrokBuildModels", () => {
 
 		const remembered = rememberedGrokBuildModels("test-key", dir);
 		expect(remembered.map((item) => item.id)).toEqual(["glm-5p3", "grok-4.7"]);
-		expect(rememberedGrokBuildModels("other-key", dir).map((item) => item.id)).toEqual([FALLBACK_CURSOR_MODEL_ID]);
+		expect(rememberedGrokBuildModels("other-key", dir).map((item) => item.id)).toEqual([
+			FALLBACK_CURSOR_MODEL_ID,
+		]);
 		expect(sdk.list).toHaveBeenCalledTimes(1);
 	});
 
@@ -263,10 +305,26 @@ describe("loadGrokBuildModels", () => {
 		});
 		const context = { id: "context", value: "500k" };
 		const fast = { id: "fast", value: "false" };
-		expect(grokBuildModelSelection(grok, "low").params).toEqual([context, { id: "reasoning_effort", value: "low" }, fast]);
-		expect(grokBuildModelSelection(grok, "medium").params).toEqual([context, { id: "reasoning_effort", value: "medium" }, fast]);
-		expect(grokBuildModelSelection(grok, "high").params).toEqual([context, { id: "reasoning_effort", value: "high" }, fast]);
-		expect(grokBuildModelSelection(grok, "xhigh").params).toEqual([context, { id: "reasoning_effort", value: "xhigh" }, fast]);
+		expect(grokBuildModelSelection(grok, "low").params).toEqual([
+			context,
+			{ id: "reasoning_effort", value: "low" },
+			fast,
+		]);
+		expect(grokBuildModelSelection(grok, "medium").params).toEqual([
+			context,
+			{ id: "reasoning_effort", value: "medium" },
+			fast,
+		]);
+		expect(grokBuildModelSelection(grok, "high").params).toEqual([
+			context,
+			{ id: "reasoning_effort", value: "high" },
+			fast,
+		]);
+		expect(grokBuildModelSelection(grok, "xhigh").params).toEqual([
+			context,
+			{ id: "reasoning_effort", value: "xhigh" },
+			fast,
+		]);
 		for (const level of ["off", "minimal", "max", undefined]) {
 			expect(grokBuildModelSelection(grok, level).params).toEqual([context, fast]);
 		}
@@ -322,7 +380,9 @@ describe("loadGrokBuildModels", () => {
 			cacheRead: 1,
 			cacheWrite: 0,
 		});
-		expect(grokBuildModelFromListItem({ id: "composer-2.5", displayName: "Composer 2.5" }).cost).toEqual({
+		expect(
+			grokBuildModelFromListItem({ id: "composer-2.5", displayName: "Composer 2.5" }).cost,
+		).toEqual({
 			input: 0.5,
 			output: 2.5,
 			cacheRead: 0.2,
@@ -334,7 +394,9 @@ describe("loadGrokBuildModels", () => {
 			cacheRead: 0.3,
 			cacheWrite: 0,
 		});
-		expect(grokBuildModelFromListItem({ id: "kimi-k2.7-code", displayName: "Kimi K2.7 Code" }).cost).toEqual({
+		expect(
+			grokBuildModelFromListItem({ id: "kimi-k2.7-code", displayName: "Kimi K2.7 Code" }).cost,
+		).toEqual({
 			input: 0.95,
 			output: 4,
 			cacheRead: 0.19,
@@ -346,7 +408,9 @@ describe("loadGrokBuildModels", () => {
 			cacheRead: 0.26,
 			cacheWrite: 0,
 		});
-		expect(grokBuildModelFromListItem({ id: "glm-5p3-flash", displayName: "GLM 5.3 Flash" }).cost).toEqual({
+		expect(
+			grokBuildModelFromListItem({ id: "glm-5p3-flash", displayName: "GLM 5.3 Flash" }).cost,
+		).toEqual({
 			input: 0.15,
 			output: 0.5,
 			cacheRead: 0.029,
@@ -358,13 +422,17 @@ describe("loadGrokBuildModels", () => {
 			cacheRead: 0.26,
 			cacheWrite: 0,
 		});
-		expect(grokBuildModelFromListItem({ id: "deepseek-v41-flash-1017", displayName: "DeepSeek" }).cost).toEqual({
+		expect(
+			grokBuildModelFromListItem({ id: "deepseek-v41-flash-1017", displayName: "DeepSeek" }).cost,
+		).toEqual({
 			input: 0.3,
 			output: 1.2,
 			cacheRead: 0.006,
 			cacheWrite: 0,
 		});
-		expect(grokBuildModelFromListItem({ id: "unknown-model", displayName: "Unknown" }).cost).toEqual({
+		expect(
+			grokBuildModelFromListItem({ id: "unknown-model", displayName: "Unknown" }).cost,
+		).toEqual({
 			input: 0,
 			output: 0,
 			cacheRead: 0,
@@ -376,7 +444,9 @@ describe("loadGrokBuildModels", () => {
 		const dir = tempDir();
 		sdk.list.mockRejectedValue(new Error("offline"));
 		await loadGrokBuildModels("test-key", dir);
-		expect(rememberedGrokBuildModels("test-key", dir).map((item) => item.id)).toEqual([FALLBACK_CURSOR_MODEL_ID]);
+		expect(rememberedGrokBuildModels("test-key", dir).map((item) => item.id)).toEqual([
+			FALLBACK_CURSOR_MODEL_ID,
+		]);
 	});
 
 	it("returns the cached catalog when a later list fails", async () => {

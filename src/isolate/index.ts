@@ -29,13 +29,14 @@ export type IsolateEvent =
 export type IsolateTool = {
 	description: string;
 	inputSchema?: Record<string, SDKJsonValue>;
-	execute(args: Record<string, SDKJsonValue>, context: { toolCallId?: string }): Promise<SDKCustomToolResult>;
+	execute(
+		args: Record<string, SDKJsonValue>,
+		context: { toolCallId?: string },
+	): Promise<SDKCustomToolResult>;
 };
 
 export type SteerOutcome =
-	| "complete_delivered"
-	| "revert_to_followup"
-	| { outcome: "queued"; run?: GrokBuildIsolateRun };
+	"complete_delivered" | "revert_to_followup" | { outcome: "queued"; run?: GrokBuildIsolateRun };
 
 export type GrokBuildIsolateRun = {
 	readonly id: string;
@@ -47,11 +48,14 @@ export type GrokBuildIsolateRun = {
 export type GrokBuildIsolate = {
 	readonly storeDir: string;
 	readonly exited: Promise<{ code: number | null; signal: NodeJS.Signals | null }>;
-	send(message: string | SDKUserMessage, options: {
-		model: ModelSelection;
-		onDelta: (update: InteractionUpdate) => void;
-		customTools?: Record<string, IsolateTool>;
-	}): Promise<GrokBuildIsolateRun>;
+	send(
+		message: string | SDKUserMessage,
+		options: {
+			model: ModelSelection;
+			onDelta: (update: InteractionUpdate) => void;
+			customTools?: Record<string, IsolateTool>;
+		},
+	): Promise<GrokBuildIsolateRun>;
 	getUsage(): Promise<AgentUsage | undefined>;
 	dispose(): Promise<void>;
 	kill(reason: string): void;
@@ -95,11 +99,31 @@ export type IsolateToolSpec = {
 };
 
 export type ParentToChild =
-	| { kind: "create"; id: string; apiKey: string; model: ModelSelection; mcp: boolean; cwd: string; storeDir: string }
-	| { kind: "send"; id: string; message: string | SDKUserMessage; model: ModelSelection; tools: IsolateToolSpec[] }
+	| {
+			kind: "create";
+			id: string;
+			apiKey: string;
+			model: ModelSelection;
+			mcp: boolean;
+			cwd: string;
+			storeDir: string;
+	  }
+	| {
+			kind: "send";
+			id: string;
+			message: string | SDKUserMessage;
+			model: ModelSelection;
+			tools: IsolateToolSpec[];
+	  }
 	| { kind: "cancel"; id: string; runId: string }
 	| { kind: "steer"; id: string; runId: string; text: string }
-	| { kind: "tool-result"; id: string; callId: string; result?: SDKCustomToolResult; error?: string }
+	| {
+			kind: "tool-result";
+			id: string;
+			callId: string;
+			result?: SDKCustomToolResult;
+			error?: string;
+	  }
 	| { kind: "get-usage"; id: string }
 	| { kind: "ping"; id: string; seq: number }
 	| { kind: "dispose"; id: string };
@@ -108,9 +132,21 @@ export type ChildToParent =
 	| { kind: "ready"; id: string }
 	| { kind: "sent"; id: string; runId: string; canSteer: boolean }
 	| { kind: "delta"; id: string; update: InteractionUpdate }
-	| { kind: "tool-execute"; id: string; callId: string; toolCallId?: string; name: string; args: Record<string, SDKJsonValue> }
+	| {
+			kind: "tool-execute";
+			id: string;
+			callId: string;
+			toolCallId?: string;
+			name: string;
+			args: Record<string, SDKJsonValue>;
+	  }
 	| { kind: "run-settled"; id: string; runId: string; result: RunResult }
-	| { kind: "steer-ack"; id: string; outcome: "complete_delivered" | "revert_to_followup" | "queued"; runId?: string }
+	| {
+			kind: "steer-ack";
+			id: string;
+			outcome: "complete_delivered" | "revert_to_followup" | "queued";
+			runId?: string;
+	  }
 	| { kind: "usage"; id: string; usage: AgentUsage }
 	| { kind: "pong"; id: string; seq: number }
 	| { kind: "fail"; id: string; message: string }
@@ -171,12 +207,14 @@ function createProbingHost(): GrokBuildIsolateHost {
 				);
 			}
 			const box: { settled?: Promise<GrokBuildIsolate> } = {};
-			const settled = chooseFirst(init).then((outcome) => {
-				if (outcome.host) selected = outcome.host;
-				return outcome.isolate;
-			}).finally(() => {
-				if (inflight === box.settled) inflight = undefined;
-			});
+			const settled = chooseFirst(init)
+				.then((outcome) => {
+					if (outcome.host) selected = outcome.host;
+					return outcome.isolate;
+				})
+				.finally(() => {
+					if (inflight === box.settled) inflight = undefined;
+				});
 			box.settled = settled;
 			inflight = settled;
 			return settled;
@@ -185,7 +223,9 @@ function createProbingHost(): GrokBuildIsolateHost {
 	return host;
 }
 
-async function chooseFirst(init: IsolateInit): Promise<{ host?: GrokBuildIsolateHost; isolate: GrokBuildIsolate }> {
+async function chooseFirst(
+	init: IsolateInit,
+): Promise<{ host?: GrokBuildIsolateHost; isolate: GrokBuildIsolate }> {
 	const { createChildIsolateHost } = await import("./child-host.js");
 	const child = createChildIsolateHost({
 		limits: currentIsolateClocks(),
@@ -199,7 +239,9 @@ async function chooseFirst(init: IsolateInit): Promise<{ host?: GrokBuildIsolate
 		if (!warned) {
 			warned = true;
 			const detail = error instanceof Error ? error.message : String(error);
-			console.warn(`Grok Build agent isolate failed to start (${detail}). Falling back to an in-process agent. A wedged agent can freeze this process until the wrapper ceiling.`);
+			console.warn(
+				`Grok Build agent isolate failed to start (${detail}). Falling back to an in-process agent. A wedged agent can freeze this process until the wrapper ceiling.`,
+			);
 		}
 		// Only a successful child probe is cached. This acquire falls back, and the
 		// next acquire tries a child again. A broken spawn mechanism costs one
@@ -255,7 +297,9 @@ function normalizeMcpImageBytes(value: unknown): void {
 }
 
 function isToolCallUpdate(type: unknown): boolean {
-	return type === "tool-call-started" || type === "tool-call-completed" || type === "partial-tool-call";
+	return (
+		type === "tool-call-started" || type === "tool-call-completed" || type === "partial-tool-call"
+	);
 }
 
 function isByte(value: unknown): value is number {
@@ -298,21 +342,53 @@ function parseUpdate(value: unknown): InteractionUpdate | undefined {
 // which is the boundary the byte repair guards. A shape drift inside a trusted
 // frame degrades downstream: a missing cost falls back to catalog pricing, and
 // a bad run status fails the turn.
-const PARENT_FRAME_KINDS = new Set(["create", "send", "cancel", "steer", "tool-result", "get-usage", "ping", "dispose"]);
+const PARENT_FRAME_KINDS = new Set([
+	"create",
+	"send",
+	"cancel",
+	"steer",
+	"tool-result",
+	"get-usage",
+	"ping",
+	"dispose",
+]);
 
 export function parseParentMessage(value: unknown): ParentToChild | undefined {
-	if (!isRecord(value) || typeof value.kind !== "string" || !PARENT_FRAME_KINDS.has(value.kind) || !isId(value.id)) return undefined;
+	if (
+		!isRecord(value) ||
+		typeof value.kind !== "string" ||
+		!PARENT_FRAME_KINDS.has(value.kind) ||
+		!isId(value.id)
+	)
+		return undefined;
 	return value as ParentToChild;
 }
 
-const CHILD_FRAME_KINDS = new Set(["ready", "sent", "delta", "tool-execute", "run-settled", "steer-ack", "usage", "pong", "fail", "disposed", "cancel-ack"]);
+const CHILD_FRAME_KINDS = new Set([
+	"ready",
+	"sent",
+	"delta",
+	"tool-execute",
+	"run-settled",
+	"steer-ack",
+	"usage",
+	"pong",
+	"fail",
+	"disposed",
+	"cancel-ack",
+]);
 
 export function parseChildMessage(value: unknown): ChildToParent | undefined {
-	if (!isRecord(value) || typeof value.kind !== "string" || !CHILD_FRAME_KINDS.has(value.kind) || !isId(value.id)) return undefined;
+	if (
+		!isRecord(value) ||
+		typeof value.kind !== "string" ||
+		!CHILD_FRAME_KINDS.has(value.kind) ||
+		!isId(value.id)
+	)
+		return undefined;
 	if (value.kind === "delta") {
 		const update = parseUpdate(value.update);
 		return update ? { kind: "delta", id: value.id, update } : undefined;
 	}
 	return value as ChildToParent;
 }
-

@@ -27,7 +27,9 @@ function deadline<T>(promise: Promise<T>, ms: number, label: string): Promise<T>
 }
 
 function textOf(message: { content: readonly { type: string; text?: string }[] }): string {
-	return message.content.flatMap((block) => block.type === "text" && block.text ? [block.text] : []).join("");
+	return message.content
+		.flatMap((block) => (block.type === "text" && block.text ? [block.text] : []))
+		.join("");
 }
 
 describe("isolate session", () => {
@@ -48,32 +50,47 @@ describe("isolate session", () => {
 		logDir = await mkdtemp(join(tmpdir(), "pi-grok-build-spawn-log-"));
 		const logPath = join(logDir, "pids");
 		process.env.PI_GROK_BUILD_ISOLATE_SPAWN_LOG = logPath;
-		setGrokBuildIsolateHost(createChildIsolateHost({
-			scriptPath: fixturePath,
-			limits: {
-				pingMs: 40,
-				pongDeadlineMs: 60,
-				confirmDeadlineMs: 30,
-				bootMs: 4_000,
-				gracefulMs: 100,
-			},
-		}));
+		setGrokBuildIsolateHost(
+			createChildIsolateHost({
+				scriptPath: fixturePath,
+				limits: {
+					pingMs: 40,
+					pongDeadlineMs: 60,
+					confirmDeadlineMs: 30,
+					bootMs: 4_000,
+					gracefulMs: 100,
+				},
+			}),
+		);
 
 		process.env.PI_GROK_BUILD_ISOLATE_FIXTURE = "session-wedge";
-		const wedged = await deadline(streamGrokBuild(model, transcript([
-			{ role: "user", content: "wedge this turn", timestamp: 1 },
-		]), { apiKey: "test-key" }).result(), 8_000, "wedged turn");
+		const wedged = await deadline(
+			streamGrokBuild(
+				model,
+				transcript([{ role: "user", content: "wedge this turn", timestamp: 1 }]),
+				{ apiKey: "test-key" },
+			).result(),
+			8_000,
+			"wedged turn",
+		);
 		expect(wedged.stopReason).toBe("error");
 		expect(wedged.errorMessage).toMatch(/fresh agent/);
 
 		process.env.PI_GROK_BUILD_ISOLATE_FIXTURE = "session-ok";
-		const fresh = await deadline(streamGrokBuild(model, transcript([
-			{ role: "user", content: "try again", timestamp: 2 },
-		]), { apiKey: "test-key" }).result(), 8_000, "fresh turn");
+		const fresh = await deadline(
+			streamGrokBuild(model, transcript([{ role: "user", content: "try again", timestamp: 2 }]), {
+				apiKey: "test-key",
+			}).result(),
+			8_000,
+			"fresh turn",
+		);
 		expect(fresh.stopReason).toBe("stop");
 		expect(textOf(fresh)).toContain("fresh-ok");
 
-		const pids = (await readFile(logPath, "utf8")).split("\n").map((line) => line.trim()).filter((line) => line.length > 0);
+		const pids = (await readFile(logPath, "utf8"))
+			.split("\n")
+			.map((line) => line.trim())
+			.filter((line) => line.length > 0);
 		expect(new Set(pids).size).toBeGreaterThanOrEqual(2);
 	});
 });

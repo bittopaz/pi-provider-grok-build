@@ -1,4 +1,9 @@
-import { Cursor, type ModelListItem, type ModelParameterDefinition, type ModelSelection } from "@cursor/sdk";
+import {
+	Cursor,
+	type ModelListItem,
+	type ModelParameterDefinition,
+	type ModelSelection,
+} from "@cursor/sdk";
 import type { ProviderModelConfig } from "@earendil-works/pi-coding-agent";
 import type { ThinkingLevelMap } from "@earendil-works/pi-ai";
 import { readCachedGrokBuildModels, writeCachedGrokBuildModels } from "./model-cache.js";
@@ -96,11 +101,15 @@ function contextTokens(value: string): number | undefined {
 	return amount > 0 ? amount * (match[2].toLowerCase() === "m" ? 1_000_000 : 1_000) : undefined;
 }
 
-function contextParameter(item: ModelListItem, contextWindow: number): { id: string; value: string } | undefined {
+function contextParameter(
+	item: ModelListItem,
+	contextWindow: number,
+): { id: string; value: string } | undefined {
 	const parameter = item.parameters?.find((candidate) => candidate.id === "context");
 	if (!parameter) return undefined;
 	for (const entry of parameter.values) {
-		if (contextTokens(entry.value) === contextWindow) return { id: parameter.id, value: entry.value };
+		if (contextTokens(entry.value) === contextWindow)
+			return { id: parameter.id, value: entry.value };
 	}
 	return undefined;
 }
@@ -122,7 +131,13 @@ function thinkingParameter(item: ModelListItem): { id: string; values: Set<strin
 }
 
 function thinkingLevelMap(values: Set<string>): ThinkingLevelMap | undefined {
-	const off = values.has("off") ? "off" : values.has("none") ? "none" : values.has("false") ? "false" : null;
+	const off = values.has("off")
+		? "off"
+		: values.has("none")
+			? "none"
+			: values.has("false")
+				? "false"
+				: null;
 	const map: ThinkingLevelMap = {
 		off,
 		minimal: values.has("minimal") ? "minimal" : null,
@@ -161,17 +176,27 @@ export function grokBuildModelFromListItem(item: ModelListItem): ProviderModelCo
 }
 
 export function grokBuildModelSelection(
-	model: { id: string; thinkingLevelMap?: ThinkingLevelMap; samplingParams?: Record<string, unknown> },
+	model: {
+		id: string;
+		thinkingLevelMap?: ThinkingLevelMap;
+		samplingParams?: Record<string, unknown>;
+	},
 	reasoning: string | undefined,
 ): ModelSelection {
 	const params: { id: string; value: string }[] = [];
 	const contextId = model.samplingParams?.[CONTEXT_PARAMETER_KEY];
 	const contextValue = model.samplingParams?.[CONTEXT_VALUE_KEY];
-	if (typeof contextId === "string" && contextId.length > 0 && typeof contextValue === "string" && contextValue.length > 0) {
+	if (
+		typeof contextId === "string" &&
+		contextId.length > 0 &&
+		typeof contextValue === "string" &&
+		contextValue.length > 0
+	) {
 		params.push({ id: contextId, value: contextValue });
 	}
 	const parameterId = model.samplingParams?.[THINKING_PARAMETER_KEY];
-	const level: PiThinkingLevel = reasoning !== undefined && isPiThinkingLevel(reasoning) ? reasoning : "off";
+	const level: PiThinkingLevel =
+		reasoning !== undefined && isPiThinkingLevel(reasoning) ? reasoning : "off";
 	const value = model.thinkingLevelMap?.[level];
 	if (typeof parameterId === "string" && parameterId.length > 0 && typeof value === "string") {
 		params.push({ id: parameterId, value });
@@ -184,7 +209,10 @@ export function grokBuildModelSelection(
 	return { id: model.id, params };
 }
 
-export function rememberedGrokBuildModels(apiKey: string | undefined, cacheDir: string): ProviderModelConfig[] {
+export function rememberedGrokBuildModels(
+	apiKey: string | undefined,
+	cacheDir: string,
+): ProviderModelConfig[] {
 	if (!apiKey) return [fallbackGrokBuildModel()];
 	const cached = readCachedGrokBuildModels(apiKey, cacheDir);
 	if (!cached) return [fallbackGrokBuildModel()];
@@ -199,7 +227,10 @@ function withDeadline<T>(promise: Promise<T>, ms: number): Promise<T> {
 	// an unhandled rejection later in the process.
 	promise.catch(() => undefined);
 	return new Promise((resolve, reject) => {
-		const timer = setTimeout(() => reject(new Error(`Model list did not answer within ${ms}ms.`)), ms);
+		const timer = setTimeout(
+			() => reject(new Error(`Model list did not answer within ${ms}ms.`)),
+			ms,
+		);
 		promise.then(
 			(value) => {
 				clearTimeout(timer);
@@ -220,10 +251,13 @@ export async function loadGrokBuildModels(
 ): Promise<ProviderModelConfig[]> {
 	if (!apiKey) return [fallbackGrokBuildModel()];
 	try {
-		const models = await withDeadline(Cursor.models.list({
-			apiKey,
-			...(options?.signal !== undefined ? { signal: options.signal } : {}),
-		}), options?.deadlineMs ?? GROK_BUILD_MODEL_LIST_DEADLINE_MS);
+		const models = await withDeadline(
+			Cursor.models.list({
+				apiKey,
+				...(options?.signal !== undefined ? { signal: options.signal } : {}),
+			}),
+			options?.deadlineMs ?? GROK_BUILD_MODEL_LIST_DEADLINE_MS,
+		);
 		if (models.length === 0) return [fallbackGrokBuildModel()];
 		if (rememberTo) writeCachedGrokBuildModels(apiKey, models, rememberTo);
 		return models.map((item) => grokBuildModelFromListItem(item));

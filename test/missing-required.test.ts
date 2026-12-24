@@ -24,7 +24,10 @@ import { createInProcessIsolateHost } from "../src/isolate/inprocess.js";
 setGrokBuildIsolateHost(createInProcessIsolateHost());
 
 type ToolResult = { content?: { type: string; text?: string }[]; isError?: boolean };
-type Exec = (args: Record<string, unknown>, context: { toolCallId?: string }) => Promise<ToolResult>;
+type Exec = (
+	args: Record<string, unknown>,
+	context: { toolCallId?: string },
+) => Promise<ToolResult>;
 type SendOptions = {
 	local?: { customTools?: Record<string, { execute?: Exec }> };
 };
@@ -53,7 +56,13 @@ function finishedAgent(send: ReturnType<typeof vi.fn>) {
 	sdk.create.mockResolvedValue({
 		send,
 		getUsage: async () => ({
-			usage: { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, totalTokens: 0 },
+			usage: {
+				inputTokens: 0,
+				outputTokens: 0,
+				cacheReadTokens: 0,
+				cacheWriteTokens: 0,
+				totalTokens: 0,
+			},
 			runs: [],
 		}),
 		[Symbol.asyncDispose]: async () => undefined,
@@ -87,9 +96,11 @@ describe("missing required fields after translation", () => {
 		});
 		finishedAgent(send);
 
-		const message = await streamGrokBuild(model, transcript([
-			{ role: "user", content: "write the file", timestamp: 1 },
-		]), { apiKey: "test-key" }).result();
+		const message = await streamGrokBuild(
+			model,
+			transcript([{ role: "user", content: "write the file", timestamp: 1 }]),
+			{ apiKey: "test-key" },
+		).result();
 
 		expect({ stopReason: message.stopReason, calls: toolCalls(message) }).toEqual({
 			stopReason: "stop",
@@ -107,12 +118,15 @@ describe("missing required fields after translation", () => {
 		const send = vi.fn(async (_text: string, options: SendOptions) => {
 			const execute = options.local?.customTools?.edit?.execute;
 			if (!execute) throw new Error("expected an edit custom tool");
-			void execute({
-				edits: [
-					{ path: "/tmp/session.ts", oldText: "one", newText: "two" },
-					{ path: "/tmp/provider.test.ts", oldText: "three", newText: "four" },
-				],
-			}, { toolCallId: "call-edit" }).catch(() => undefined);
+			void execute(
+				{
+					edits: [
+						{ path: "/tmp/session.ts", oldText: "one", newText: "two" },
+						{ path: "/tmp/provider.test.ts", oldText: "three", newText: "four" },
+					],
+				},
+				{ toolCallId: "call-edit" },
+			).catch(() => undefined);
 			return {
 				wait: async () => ({ status: "finished" as const, result: "ok" }),
 				cancel: async () => undefined,
@@ -120,9 +134,11 @@ describe("missing required fields after translation", () => {
 		});
 		finishedAgent(send);
 
-		const message = await streamGrokBuild(model, transcript([
-			{ role: "user", content: "edit both files", timestamp: 1 },
-		]), { apiKey: "test-key" }).result();
+		const message = await streamGrokBuild(
+			model,
+			transcript([{ role: "user", content: "edit both files", timestamp: 1 }]),
+			{ apiKey: "test-key" },
+		).result();
 
 		expect(message.stopReason).toBe("toolUse");
 		expect(toolCalls(message)).toEqual([
@@ -155,18 +171,21 @@ describe("missing required fields after translation", () => {
 			if (!execute) throw new Error("expected a write custom tool");
 			rejected = execute({}, { toolCallId: "call-empty" });
 			return {
-				wait: () => rejected?.then(
-					(result) => ({ status: "finished" as const, result: `saw ${JSON.stringify(result)}` }),
-					() => ({ status: "cancelled" as const }),
-				),
+				wait: () =>
+					rejected?.then(
+						(result) => ({ status: "finished" as const, result: `saw ${JSON.stringify(result)}` }),
+						() => ({ status: "cancelled" as const }),
+					),
 				cancel: async () => undefined,
 			};
 		});
 		finishedAgent(send);
 
-		const message = await streamGrokBuild(model, transcript([
-			{ role: "user", content: "write the file", timestamp: 1 },
-		]), { apiKey: "test-key" }).result();
+		const message = await streamGrokBuild(
+			model,
+			transcript([{ role: "user", content: "write the file", timestamp: 1 }]),
+			{ apiKey: "test-key" },
+		).result();
 
 		expect(message.stopReason).toBe("stop");
 		expect(toolCalls(message)).toEqual([]);
@@ -178,14 +197,16 @@ describe("missing required fields after translation", () => {
 	});
 
 	it("parks a partial call when the schema lists no required fields", async () => {
-		setGrokBuildToolSource(() => [{
-			name: "note",
-			description: "Leave a note",
-			inputSchema: {
-				type: "object",
-				properties: { title: { type: "string" }, body: { type: "string" } },
+		setGrokBuildToolSource(() => [
+			{
+				name: "note",
+				description: "Leave a note",
+				inputSchema: {
+					type: "object",
+					properties: { title: { type: "string" }, body: { type: "string" } },
+				},
 			},
-		}]);
+		]);
 		const send = vi.fn(async (_text: string, options: SendOptions) => {
 			const execute = options.local?.customTools?.note?.execute;
 			if (!execute) throw new Error("expected a note custom tool");
@@ -197,16 +218,20 @@ describe("missing required fields after translation", () => {
 		});
 		finishedAgent(send);
 
-		const message = await streamGrokBuild(model, transcript([
-			{ role: "user", content: "note it", timestamp: 1 },
-		]), { apiKey: "test-key" }).result();
+		const message = await streamGrokBuild(
+			model,
+			transcript([{ role: "user", content: "note it", timestamp: 1 }]),
+			{ apiKey: "test-key" },
+		).result();
 
 		expect(message.stopReason).toBe("toolUse");
-		expect(toolCalls(message)).toEqual([{
-			type: "toolCall",
-			id: "call-note",
-			name: "note",
-			arguments: { title: "later" },
-		}]);
+		expect(toolCalls(message)).toEqual([
+			{
+				type: "toolCall",
+				id: "call-note",
+				name: "note",
+				arguments: { title: "later" },
+			},
+		]);
 	});
 });

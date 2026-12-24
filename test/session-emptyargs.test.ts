@@ -36,7 +36,11 @@ type Options = {
 const GREP = {
 	name: "grep",
 	description: "Search file contents",
-	inputSchema: { type: "object", properties: { pattern: { type: "string" } }, required: ["pattern"] },
+	inputSchema: {
+		type: "object",
+		properties: { pattern: { type: "string" } },
+		required: ["pattern"],
+	},
 };
 
 const NEVER = { wait: () => new Promise<never>(() => undefined), cancel: async () => undefined };
@@ -49,7 +53,13 @@ function mockAgent(send: ReturnType<typeof vi.fn>) {
 	sdk.create.mockResolvedValue({
 		send,
 		getUsage: async () => ({
-			usage: { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, totalTokens: 0 },
+			usage: {
+				inputTokens: 0,
+				outputTokens: 0,
+				cacheReadTokens: 0,
+				cacheWriteTokens: 0,
+				totalTokens: 0,
+			},
 			runs: [],
 		}),
 		[Symbol.asyncDispose]: async () => undefined,
@@ -92,7 +102,12 @@ describe("empty-args rejection and the announced tool count", () => {
 		const message = await turn();
 		expect(Date.now() - startedAt).toBeLessThan(2_000);
 		expect(message.stopReason).toBe("toolUse");
-		expect(message.content).toContainEqual({ type: "toolCall", id: "call-good", name: "grep", arguments: { pattern: "x" } });
+		expect(message.content).toContainEqual({
+			type: "toolCall",
+			id: "call-good",
+			name: "grep",
+			arguments: { pattern: "x" },
+		});
 	});
 
 	it("delivers fast when a good call parks first and a sibling is then rejected", async () => {
@@ -120,7 +135,10 @@ describe("empty-args rejection and the announced tool count", () => {
 			options.onDelta?.({ update: { type: "step-started" } });
 			options.onDelta?.({ update: { type: "tool-requests-listed", callCount: 1 } });
 			execute({}, { toolCallId: "call-bad" });
-			return { wait: async () => ({ status: "finished" as const, result: "done" }), cancel: async () => undefined };
+			return {
+				wait: async () => ({ status: "finished" as const, result: "done" }),
+				cancel: async () => undefined,
+			};
 		});
 		mockAgent(send);
 
@@ -294,7 +312,9 @@ describe("empty-args rejection and the announced tool count", () => {
 			execute({ pattern: "a" }, { toolCallId: "call-a" });
 			execute({ pattern: "fixed" }, { toolCallId: "call-bad" });
 			setTimeout(() => {
-				void execute({ pattern: "c" }, { toolCallId: "call-c" }).then((result) => { late = result; });
+				void execute({ pattern: "c" }, { toolCallId: "call-c" }).then((result) => {
+					late = result;
+				});
 			}, 300);
 			return NEVER;
 		});

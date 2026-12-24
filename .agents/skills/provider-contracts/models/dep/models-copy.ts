@@ -102,11 +102,15 @@ function contextTokens(value: string): number | undefined {
 	return amount > 0 ? amount * (match[2].toLowerCase() === "m" ? 1_000_000 : 1_000) : undefined;
 }
 
-function contextParameter(item: ModelListItem, contextWindow: number): { id: string; value: string } | undefined {
+function contextParameter(
+	item: ModelListItem,
+	contextWindow: number,
+): { id: string; value: string } | undefined {
 	const parameter = item.parameters?.find((candidate) => candidate.id === "context");
 	if (!parameter) return undefined;
 	for (const entry of parameter.values) {
-		if (contextTokens(entry.value) === contextWindow) return { id: parameter.id, value: entry.value };
+		if (contextTokens(entry.value) === contextWindow)
+			return { id: parameter.id, value: entry.value };
 	}
 	return undefined;
 }
@@ -128,7 +132,13 @@ function thinkingParameter(item: ModelListItem): { id: string; values: Set<strin
 }
 
 function thinkingLevelMap(values: Set<string>): ThinkingLevelMap | undefined {
-	const off = values.has("off") ? "off" : values.has("none") ? "none" : values.has("false") ? "false" : null;
+	const off = values.has("off")
+		? "off"
+		: values.has("none")
+			? "none"
+			: values.has("false")
+				? "false"
+				: null;
 	const map: ThinkingLevelMap = {
 		off,
 		minimal: values.has("minimal") ? "minimal" : null,
@@ -167,17 +177,27 @@ export function grokBuildModelFromListItem(item: ModelListItem): ProviderModelCo
 }
 
 export function grokBuildModelSelection(
-	model: { id: string; thinkingLevelMap?: ThinkingLevelMap; samplingParams?: Record<string, unknown> },
+	model: {
+		id: string;
+		thinkingLevelMap?: ThinkingLevelMap;
+		samplingParams?: Record<string, unknown>;
+	},
 	reasoning: string | undefined,
 ): ModelSelection {
 	const params: { id: string; value: string }[] = [];
 	const contextId = model.samplingParams?.[CONTEXT_PARAMETER_KEY];
 	const contextValue = model.samplingParams?.[CONTEXT_VALUE_KEY];
-	if (typeof contextId === "string" && contextId.length > 0 && typeof contextValue === "string" && contextValue.length > 0) {
+	if (
+		typeof contextId === "string" &&
+		contextId.length > 0 &&
+		typeof contextValue === "string" &&
+		contextValue.length > 0
+	) {
 		params.push({ id: contextId, value: contextValue });
 	}
 	const parameterId = model.samplingParams?.[THINKING_PARAMETER_KEY];
-	const level: PiThinkingLevel = reasoning !== undefined && isPiThinkingLevel(reasoning) ? reasoning : "off";
+	const level: PiThinkingLevel =
+		reasoning !== undefined && isPiThinkingLevel(reasoning) ? reasoning : "off";
 	const value = model.thinkingLevelMap?.[level];
 	if (typeof parameterId === "string" && parameterId.length > 0 && typeof value === "string") {
 		params.push({ id: parameterId, value });

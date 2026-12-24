@@ -12,13 +12,18 @@ vi.mock("node:fs/promises", async (importOriginal) => {
 			data: Parameters<typeof actual.appendFile>[1],
 			options?: Parameters<typeof actual.appendFile>[2],
 		) => {
-			if (String(data).includes('"phase":"end"')) await new Promise((resolve) => setTimeout(resolve, 50));
+			if (String(data).includes('"phase":"end"'))
+				await new Promise((resolve) => setTimeout(resolve, 50));
 			return actual.appendFile(path, data, options);
 		},
 	};
 });
 
-import { grokBuildTurnTraceEnabled, grokBuildTurnTraceFile, traceGrokBuildTurn } from "../src/turn-trace.js";
+import {
+	grokBuildTurnTraceEnabled,
+	grokBuildTurnTraceFile,
+	traceGrokBuildTurn,
+} from "../src/turn-trace.js";
 
 type Env = Record<string, string | undefined>;
 
@@ -31,7 +36,10 @@ async function logFile(): Promise<string> {
 
 async function lines(file: string): Promise<Array<Record<string, unknown>>> {
 	const text = await readFile(file, "utf8");
-	return text.trim().split("\n").map((line) => JSON.parse(line) as Record<string, unknown>);
+	return text
+		.trim()
+		.split("\n")
+		.map((line) => JSON.parse(line) as Record<string, unknown>);
 }
 
 afterEach(async () => {
@@ -58,14 +66,20 @@ describe("grokBuildTurnTraceEnabled", () => {
 
 	it("ignores the pre-rename PI_CURSOR names", () => {
 		expect(grokBuildTurnTraceEnabled({ PI_CURSOR_TURN_TRACE: "1" })).toBe(false);
-		expect(grokBuildTurnTraceFile({ PI_CURSOR_TURN_TRACE_FILE: " /legacy/trace.jsonl " })).toContain("pi-grok-build-turn-trace.jsonl");
+		expect(
+			grokBuildTurnTraceFile({ PI_CURSOR_TURN_TRACE_FILE: " /legacy/trace.jsonl " }),
+		).toContain("pi-grok-build-turn-trace.jsonl");
 	});
 
 	it("accepts the new PI_GROK_BUILD names and still honors the legacy PI_CURSOR ones", () => {
 		expect(grokBuildTurnTraceEnabled({ PI_GROK_BUILD_TURN_TRACE: "1" })).toBe(true);
 		expect(grokBuildTurnTraceEnabled({ PI_GROK_BUILD_TURN_TRACE: "off" })).toBe(false);
-		expect(grokBuildTurnTraceFile({ PI_GROK_BUILD_TURN_TRACE_FILE: " /new/trace.jsonl " })).toBe("/new/trace.jsonl");
-		expect(grokBuildTurnTraceFile({ PI_GROK_BUILD_TURN_TRACE_FILE: " /legacy/trace.jsonl " })).toBe("/legacy/trace.jsonl");
+		expect(grokBuildTurnTraceFile({ PI_GROK_BUILD_TURN_TRACE_FILE: " /new/trace.jsonl " })).toBe(
+			"/new/trace.jsonl",
+		);
+		expect(grokBuildTurnTraceFile({ PI_GROK_BUILD_TURN_TRACE_FILE: " /legacy/trace.jsonl " })).toBe(
+			"/legacy/trace.jsonl",
+		);
 	});
 });
 
@@ -76,7 +90,9 @@ describe("grokBuildTurnTraceFile", () => {
 	});
 
 	it("uses a set file path", () => {
-		expect(grokBuildTurnTraceFile({ PI_GROK_BUILD_TURN_TRACE_FILE: " /custom/trace.jsonl " })).toBe("/custom/trace.jsonl");
+		expect(grokBuildTurnTraceFile({ PI_GROK_BUILD_TURN_TRACE_FILE: " /custom/trace.jsonl " })).toBe(
+			"/custom/trace.jsonl",
+		);
 	});
 });
 
@@ -99,9 +115,28 @@ describe("traceGrokBuildTurn", () => {
 		await traceGrokBuildTurn("delta", { type: "thinking-delta" }, opened + 316_400, env);
 		await traceGrokBuildTurn("close", { reason: "toolUse" }, opened + 316_800, env);
 		const written = await lines(file);
-		expect(written.map((line) => line.event)).toEqual(["open", "send-start", "send-end", "delta", "delta", "close"]);
-		expect(written[3]).toMatchObject({ event: "delta", type: "thinking-delta", phase: "start", elapsedMs: 316_000, sinceMs: 315_960 });
-		expect(written[4]).toMatchObject({ event: "delta", type: "thinking-delta", phase: "end", count: 2, spanMs: 400 });
+		expect(written.map((line) => line.event)).toEqual([
+			"open",
+			"send-start",
+			"send-end",
+			"delta",
+			"delta",
+			"close",
+		]);
+		expect(written[3]).toMatchObject({
+			event: "delta",
+			type: "thinking-delta",
+			phase: "start",
+			elapsedMs: 316_000,
+			sinceMs: 315_960,
+		});
+		expect(written[4]).toMatchObject({
+			event: "delta",
+			type: "thinking-delta",
+			phase: "end",
+			count: 2,
+			spanMs: 400,
+		});
 		expect(written[5]).toMatchObject({ event: "close", reason: "toolUse", elapsedMs: 316_800 });
 		expect(written.every((line) => !("text" in line))).toBe(true);
 	});

@@ -5,7 +5,9 @@ const sdk = vi.hoisted(() => ({ create: vi.fn() }));
 vi.mock("@cursor/sdk", () => ({
 	Agent: { create: sdk.create },
 	Cursor: { models: { list: vi.fn() } },
-	JsonlLocalAgentStore: class { constructor(_r: string) {} },
+	JsonlLocalAgentStore: class {
+		constructor(_r: string) {}
+	},
 }));
 import { resetGrokBuildSession, setGrokBuildToolSource, streamGrokBuild } from "../src/provider.js";
 import { setGrokBuildIsolateHost } from "../src/isolate/index.js";
@@ -14,15 +16,47 @@ import { createInProcessIsolateHost } from "../src/isolate/inprocess.js";
 setGrokBuildIsolateHost(createInProcessIsolateHost());
 
 type Execute = (args: Record<string, unknown>, context: { toolCallId: string }) => Promise<unknown>;
-type Options = { onDelta?: (e: { update: { type: string; callCount?: number } }) => void; local?: { customTools?: { grep?: { execute: Execute } } } };
-const GREP = { name: "grep", description: "g", inputSchema: { type: "object", properties: { pattern: { type: "string" } }, required: ["pattern"] } };
+type Options = {
+	onDelta?: (e: { update: { type: string; callCount?: number } }) => void;
+	local?: { customTools?: { grep?: { execute: Execute } } };
+};
+const GREP = {
+	name: "grep",
+	description: "g",
+	inputSchema: {
+		type: "object",
+		properties: { pattern: { type: "string" } },
+		required: ["pattern"],
+	},
+};
 
 describe("empty-args rejection and the announced count matrix", () => {
-	beforeEach(async () => { sdk.create.mockReset(); setGrokBuildToolSource(() => []); await resetGrokBuildSession(); });
+	beforeEach(async () => {
+		sdk.create.mockReset();
+		setGrokBuildToolSource(() => []);
+		await resetGrokBuildSession();
+	});
 	function agent(send: ReturnType<typeof vi.fn>) {
-		sdk.create.mockResolvedValue({ send, getUsage: async () => ({ usage: { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, totalTokens: 0 }, runs: [] }), [Symbol.asyncDispose]: async () => undefined });
+		sdk.create.mockResolvedValue({
+			send,
+			getUsage: async () => ({
+				usage: {
+					inputTokens: 0,
+					outputTokens: 0,
+					cacheReadTokens: 0,
+					cacheWriteTokens: 0,
+					totalTokens: 0,
+				},
+				runs: [],
+			}),
+			[Symbol.asyncDispose]: async () => undefined,
+		});
 	}
-	function turn() { return streamGrokBuild(model, transcript([{ role: "user", content: "x", timestamp: 1 }]), { apiKey: "k" }).result(); }
+	function turn() {
+		return streamGrokBuild(model, transcript([{ role: "user", content: "x", timestamp: 1 }]), {
+			apiKey: "k",
+		}).result();
+	}
 
 	const cases: Array<[string, number, number, number]> = [
 		// label, callCount, rejections, valid parks
@@ -50,7 +84,9 @@ describe("empty-args rejection and the announced count matrix", () => {
 			const t0 = Date.now();
 			const message = await turn();
 			const elapsed = Date.now() - t0;
-			console.log(`${label}: elapsed=${elapsed}ms stop=${message.stopReason} calls=${(message.content as {id?:string}[]).filter(b=>b.id).length}`);
+			console.log(
+				`${label}: elapsed=${elapsed}ms stop=${message.stopReason} calls=${(message.content as { id?: string }[]).filter((b) => b.id).length}`,
+			);
 			expect(message.stopReason).toBe("toolUse");
 			expect(elapsed, label).toBeLessThan(2_000);
 		});

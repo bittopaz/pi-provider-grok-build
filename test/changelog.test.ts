@@ -11,7 +11,10 @@ function firstChangelogHeading(changelog: string): string | undefined {
 	return undefined;
 }
 
-function changelogHeadingError(heading: string | undefined, tagsAtHead: readonly string[]): string | undefined {
+function changelogHeadingError(
+	heading: string | undefined,
+	tagsAtHead: readonly string[],
+): string | undefined {
 	if (heading === unreleased) return undefined;
 	const version = /^## \[(\d+\.\d+\.\d+)\]/.exec(heading ?? "")?.[1];
 	if (version && tagsAtHead.includes(`v${version}`)) return undefined;
@@ -23,7 +26,10 @@ function tagsAtHead(): string[] {
 	const fromRef = ref.startsWith("refs/tags/") ? [ref.slice("refs/tags/".length)] : [];
 	try {
 		const listed = execFileSync("git", ["tag", "--points-at", "HEAD"], { encoding: "utf8" });
-		const fromGit = listed.split("\n").map((tag) => tag.trim()).filter((tag) => tag.length > 0);
+		const fromGit = listed
+			.split("\n")
+			.map((tag) => tag.trim())
+			.filter((tag) => tag.length > 0);
 		return [...fromRef, ...fromGit];
 	} catch {
 		return fromRef;
@@ -32,7 +38,9 @@ function tagsAtHead(): string[] {
 
 describe("CHANGELOG.md", () => {
 	it("rejects a shipped heading when this commit is not that tag", () => {
-		expect(changelogHeadingError("## [0.0.5] - 2026-12-02", [])).toMatch(/must open with ## \[Unreleased\]/);
+		expect(changelogHeadingError("## [0.0.5] - 2026-12-02", [])).toMatch(
+			/must open with ## \[Unreleased\]/,
+		);
 	});
 
 	it("allows a shipped heading on that version's tag", () => {

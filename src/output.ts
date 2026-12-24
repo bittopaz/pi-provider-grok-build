@@ -46,7 +46,8 @@ export async function withMutedSdkOutput<T>(run: () => Promise<T>): Promise<T> {
 		encoding?: BufferEncoding | ((error?: Error | null) => void),
 		callback?: (error?: Error | null) => void,
 	): boolean => {
-		if (chunkText(chunk).includes("\u001b")) return forwardWrite(stdoutWrite, chunk, encoding, callback);
+		if (chunkText(chunk).includes("\u001b"))
+			return forwardWrite(stdoutWrite, chunk, encoding, callback);
 		return dropWrite(chunk, encoding, callback);
 	};
 	process.stderr.write = dropWrite;

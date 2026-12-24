@@ -1,8 +1,17 @@
 import type { SDKJsonValue } from "@cursor/sdk";
 import { getAgentDir, type ExtensionAPI, type ToolInfo } from "@earendil-works/pi-coding-agent";
 import { normalizeGrokBuildApiKey } from "./api-key.js";
-import { fallbackGrokBuildModel, loadGrokBuildModels, rememberedGrokBuildModels } from "./models.js";
-import { resetGrokBuildSession, setGrokBuildSessionId, setGrokBuildToolSource, streamGrokBuild } from "./provider.js";
+import {
+	fallbackGrokBuildModel,
+	loadGrokBuildModels,
+	rememberedGrokBuildModels,
+} from "./models.js";
+import {
+	resetGrokBuildSession,
+	setGrokBuildSessionId,
+	setGrokBuildToolSource,
+	streamGrokBuild,
+} from "./provider.js";
 import { setGrokBuildIsolateAgentDir } from "./isolate/index.js";
 import { appendEarlierGrokBuildCalls } from "./usage.js";
 import { type GrokBuildToolSpec } from "./session.js";
@@ -10,7 +19,8 @@ import { type GrokBuildToolSpec } from "./session.js";
 function plainSchema(parameters: unknown): Record<string, SDKJsonValue> | undefined {
 	try {
 		const value = JSON.parse(JSON.stringify(parameters)) as unknown;
-		if (value && typeof value === "object" && !Array.isArray(value)) return value as Record<string, SDKJsonValue>;
+		if (value && typeof value === "object" && !Array.isArray(value))
+			return value as Record<string, SDKJsonValue>;
 	} catch {
 		return undefined;
 	}
@@ -22,8 +32,10 @@ type ToolSpecInput = Pick<ToolInfo, "name" | "description"> & { parameters: unkn
 // Grok Build's native tools call the file location "file_path", and models
 // trained on that convention sometimes drop the parameter entirely when a
 // custom tool names it "path". The reminder mentions only the correct name.
-const PATH_PARAMETER_NUDGE = ' Parameter names follow this schema exactly; the file location is "path".';
-const EDIT_HUNK_PATH_NOTE = " Set path on each edits item to the file that hunk changes. A hunk that omits path uses the top-level path. One call can change more than one file.";
+const PATH_PARAMETER_NUDGE =
+	' Parameter names follow this schema exactly; the file location is "path".';
+const EDIT_HUNK_PATH_NOTE =
+	" Set path on each edits item to the file that hunk changes. A hunk that omits path uses the top-level path. One call can change more than one file.";
 
 function isJsonObject(value: SDKJsonValue | undefined): value is Record<string, SDKJsonValue> {
 	return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -43,7 +55,11 @@ function withEditHunkPath(schema: Record<string, SDKJsonValue>): Record<string, 
 	if (!isJsonObject(edits) || edits.type !== "array") return schema;
 	const currentItems = edits.items;
 	if (currentItems !== undefined && !isJsonObject(currentItems)) return schema;
-	const items = currentItems ?? { type: "object", required: ["oldText", "newText"], properties: {} };
+	const items = currentItems ?? {
+		type: "object",
+		required: ["oldText", "newText"],
+		properties: {},
+	};
 	if (items.type !== undefined && items.type !== "object") return schema;
 	const itemProperties = isJsonObject(items.properties) ? items.properties : {};
 	if ("path" in itemProperties) return schema;
@@ -60,7 +76,8 @@ function withEditHunkPath(schema: Record<string, SDKJsonValue>): Record<string, 
 						...itemProperties,
 						path: {
 							type: "string",
-							description: "File this hunk changes. When omitted, the hunk uses the top-level path.",
+							description:
+								"File this hunk changes. When omitted, the hunk uses the top-level path.",
 						},
 					},
 				},
@@ -82,7 +99,10 @@ function editDescription(description: string): string {
 	return `${base}${EDIT_HUNK_PATH_NOTE}${PATH_PARAMETER_NUDGE}`;
 }
 
-export function grokBuildToolSpecs(tools: readonly ToolSpecInput[], activeNames: readonly string[]): GrokBuildToolSpec[] {
+export function grokBuildToolSpecs(
+	tools: readonly ToolSpecInput[],
+	activeNames: readonly string[],
+): GrokBuildToolSpec[] {
 	const active = new Set(activeNames);
 	return tools.flatMap((tool) => {
 		if (!active.has(tool.name)) return [];
@@ -122,9 +142,11 @@ export default function (pi: ExtensionAPI) {
 		async refreshModels(context) {
 			context.signal.throwIfAborted();
 			const credential = context.credential;
-			const apiKey = credential?.type === "api_key"
-				? normalizeGrokBuildApiKey(credential.key) ?? normalizeGrokBuildApiKey(credential.env?.GROK_BUILD_API_KEY)
-				: undefined;
+			const apiKey =
+				credential?.type === "api_key"
+					? (normalizeGrokBuildApiKey(credential.key) ??
+						normalizeGrokBuildApiKey(credential.env?.GROK_BUILD_API_KEY))
+					: undefined;
 			const cacheDir = getAgentDir();
 			if (!context.allowNetwork) return rememberedGrokBuildModels(apiKey, cacheDir);
 			return loadGrokBuildModels(apiKey, cacheDir, { signal: context.signal });

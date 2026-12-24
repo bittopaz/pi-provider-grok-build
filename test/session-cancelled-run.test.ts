@@ -26,14 +26,31 @@ import { createInProcessIsolateHost } from "../src/isolate/inprocess.js";
 setGrokBuildIsolateHost(createInProcessIsolateHost());
 
 type DeltaOptions = {
-	onDelta?: (event: { update: { type: string; text?: string; callCount?: number; stepId?: number } }) => void;
-	local?: { customTools?: { echo?: { execute: (args: { label: string }, context: { toolCallId: string }) => Promise<unknown> } } };
+	onDelta?: (event: {
+		update: { type: string; text?: string; callCount?: number; stepId?: number };
+	}) => void;
+	local?: {
+		customTools?: {
+			echo?: {
+				execute: (args: { label: string }, context: { toolCallId: string }) => Promise<unknown>;
+			};
+		};
+	};
 };
 
 function finishedAgent(send: ReturnType<typeof vi.fn>) {
 	sdk.create.mockResolvedValue({
 		send,
-		getUsage: async () => ({ usage: { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, totalTokens: 0 }, runs: [] }),
+		getUsage: async () => ({
+			usage: {
+				inputTokens: 0,
+				outputTokens: 0,
+				cacheReadTokens: 0,
+				cacheWriteTokens: 0,
+				totalTokens: 0,
+			},
+			runs: [],
+		}),
 		[Symbol.asyncDispose]: async () => undefined,
 	});
 }
@@ -64,14 +81,21 @@ describe("a run the session cancelled on purpose", () => {
 				options.onDelta?.({ update: { type: "tool-requests-listed", callCount: 1 } });
 				const pending = execute({ label: "run" }, { toolCallId: "call-1" });
 				return {
-					wait: () => pending.then(
-						() => ({ status: "finished" as const, result: "" }),
-						() => ({ status: "cancelled" as const }),
-					),
+					wait: () =>
+						pending.then(
+							() => ({ status: "finished" as const, result: "" }),
+							() => ({ status: "cancelled" as const }),
+						),
 					cancel: async () => {
 						// The cancelled run's late text, one delta of debris, lands
 						// after the turn that cancelled it opened its sink.
-						setTimeout(() => options.onDelta?.({ update: { type: "text-delta", text: "Debris from the cancelled run." } }), 0);
+						setTimeout(
+							() =>
+								options.onDelta?.({
+									update: { type: "text-delta", text: "Debris from the cancelled run." },
+								}),
+							0,
+						);
 					},
 				};
 			}
@@ -80,28 +104,37 @@ describe("a run the session cancelled on purpose", () => {
 			options.onDelta?.({ update: { type: "thinking-delta", text: "Fresh thinking." } });
 			options.onDelta?.({ update: { type: "thinking-completed" } });
 			options.onDelta?.({ update: { type: "text-delta", text: "The real answer." } });
-			return { wait: async () => ({ status: "finished" as const, result: "" }), cancel: async () => undefined };
+			return {
+				wait: async () => ({ status: "finished" as const, result: "" }),
+				cancel: async () => undefined,
+			};
 		});
 		finishedAgent(send);
 
-		const called = await streamGrokBuild(model, transcript([
-			{ role: "user", content: "collect the causes", timestamp: 1 },
-		]), { apiKey: "test-key" }).result();
+		const called = await streamGrokBuild(
+			model,
+			transcript([{ role: "user", content: "collect the causes", timestamp: 1 }]),
+			{ apiKey: "test-key" },
+		).result();
 		expect(called.stopReason).toBe("toolUse");
 
-		const second = await streamGrokBuild(model, transcript([
-			{ role: "user", content: "collect the causes", timestamp: 1 },
-			toolResultFor(called),
-			{
-				role: "toolResult",
-				toolCallId: "call-1",
-				toolName: "echo",
-				content: [{ type: "text", text: "log" }],
-				isError: false,
-				timestamp: 3,
-			},
-			{ role: "user", content: "go on", timestamp: 4 },
-		]), { apiKey: "test-key" }).result();
+		const second = await streamGrokBuild(
+			model,
+			transcript([
+				{ role: "user", content: "collect the causes", timestamp: 1 },
+				toolResultFor(called),
+				{
+					role: "toolResult",
+					toolCallId: "call-1",
+					toolName: "echo",
+					content: [{ type: "text", text: "log" }],
+					isError: false,
+					timestamp: 3,
+				},
+				{ role: "user", content: "go on", timestamp: 4 },
+			]),
+			{ apiKey: "test-key" },
+		).result();
 
 		expect(second.stopReason).toBe("stop");
 		expect(second.content).toEqual([
@@ -127,14 +160,21 @@ describe("a run the session cancelled on purpose", () => {
 				options.onDelta?.({ update: { type: "tool-requests-listed", callCount: 1 } });
 				const pending = execute({ label: "run" }, { toolCallId: "call-1" });
 				return {
-					wait: () => pending.then(
-						() => ({ status: "finished" as const, result: "" }),
-						() => ({ status: "cancelled" as const }),
-					),
+					wait: () =>
+						pending.then(
+							() => ({ status: "finished" as const, result: "" }),
+							() => ({ status: "cancelled" as const }),
+						),
 					cancel: async () => {
 						// The cancelled run's dying thinking, scheduled to land while
 						// the follow-up answer is streaming mid-sentence.
-						setTimeout(() => options.onDelta?.({ update: { type: "thinking-delta", text: "Debris from the cancelled run." } }), 20);
+						setTimeout(
+							() =>
+								options.onDelta?.({
+									update: { type: "thinking-delta", text: "Debris from the cancelled run." },
+								}),
+							20,
+						);
 					},
 				};
 			}
@@ -144,28 +184,37 @@ describe("a run the session cancelled on purpose", () => {
 			options.onDelta?.({ update: { type: "text-delta", text: "The real " } });
 			await new Promise((resolve) => setTimeout(resolve, 40));
 			options.onDelta?.({ update: { type: "text-delta", text: "answer." } });
-			return { wait: async () => ({ status: "finished" as const, result: "" }), cancel: async () => undefined };
+			return {
+				wait: async () => ({ status: "finished" as const, result: "" }),
+				cancel: async () => undefined,
+			};
 		});
 		finishedAgent(send);
 
-		const called = await streamGrokBuild(model, transcript([
-			{ role: "user", content: "collect the causes", timestamp: 1 },
-		]), { apiKey: "test-key" }).result();
+		const called = await streamGrokBuild(
+			model,
+			transcript([{ role: "user", content: "collect the causes", timestamp: 1 }]),
+			{ apiKey: "test-key" },
+		).result();
 		expect(called.stopReason).toBe("toolUse");
 
-		const second = await streamGrokBuild(model, transcript([
-			{ role: "user", content: "collect the causes", timestamp: 1 },
-			toolResultFor(called),
-			{
-				role: "toolResult",
-				toolCallId: "call-1",
-				toolName: "echo",
-				content: [{ type: "text", text: "log" }],
-				isError: false,
-				timestamp: 3,
-			},
-			{ role: "user", content: "go on", timestamp: 4 },
-		]), { apiKey: "test-key" }).result();
+		const second = await streamGrokBuild(
+			model,
+			transcript([
+				{ role: "user", content: "collect the causes", timestamp: 1 },
+				toolResultFor(called),
+				{
+					role: "toolResult",
+					toolCallId: "call-1",
+					toolName: "echo",
+					content: [{ type: "text", text: "log" }],
+					isError: false,
+					timestamp: 3,
+				},
+				{ role: "user", content: "go on", timestamp: 4 },
+			]),
+			{ apiKey: "test-key" },
+		).result();
 
 		expect(second.stopReason).toBe("stop");
 		expect(second.content).toEqual([

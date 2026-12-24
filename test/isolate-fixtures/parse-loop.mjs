@@ -9,12 +9,14 @@ function reply(message, callback) {
 }
 
 function isPing(value) {
-	return typeof value === "object"
-		&& value !== null
-		&& !Array.isArray(value)
-		&& value.kind === "ping"
-		&& typeof value.id === "string"
-		&& typeof value.seq === "number";
+	return (
+		typeof value === "object" &&
+		value !== null &&
+		!Array.isArray(value) &&
+		value.kind === "ping" &&
+		typeof value.id === "string" &&
+		typeof value.seq === "number"
+	);
 }
 
 let sendId = "";

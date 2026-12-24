@@ -24,7 +24,12 @@ export class OpenBlocks {
 		const block = this.partial.content[this.textIndex];
 		if (block?.type !== "text") return;
 		block.text += delta;
-		this.stream.push({ type: "text_delta", contentIndex: this.textIndex, delta, partial: this.partial });
+		this.stream.push({
+			type: "text_delta",
+			contentIndex: this.textIndex,
+			delta,
+			partial: this.partial,
+		});
 	}
 
 	appendThinking(delta: string): void {
@@ -32,12 +37,21 @@ export class OpenBlocks {
 		if (this.thinkingIndex === undefined) {
 			this.partial.content.push({ type: "thinking", thinking: "" });
 			this.thinkingIndex = this.partial.content.length - 1;
-			this.stream.push({ type: "thinking_start", contentIndex: this.thinkingIndex, partial: this.partial });
+			this.stream.push({
+				type: "thinking_start",
+				contentIndex: this.thinkingIndex,
+				partial: this.partial,
+			});
 		}
 		const block = this.partial.content[this.thinkingIndex];
 		if (block?.type !== "thinking") return;
 		block.thinking += delta;
-		this.stream.push({ type: "thinking_delta", contentIndex: this.thinkingIndex, delta, partial: this.partial });
+		this.stream.push({
+			type: "thinking_delta",
+			contentIndex: this.thinkingIndex,
+			delta,
+			partial: this.partial,
+		});
 	}
 
 	// A completed thinking segment ends nothing: the block stays open and the
@@ -48,13 +62,23 @@ export class OpenBlocks {
 		if (this.thinkingIndex !== undefined) {
 			const block = this.partial.content[this.thinkingIndex];
 			if (block?.type === "thinking") {
-				this.stream.push({ type: "thinking_end", contentIndex: this.thinkingIndex, content: block.thinking, partial: this.partial });
+				this.stream.push({
+					type: "thinking_end",
+					contentIndex: this.thinkingIndex,
+					content: block.thinking,
+					partial: this.partial,
+				});
 			}
 		}
 		if (this.textIndex !== undefined) {
 			const block = this.partial.content[this.textIndex];
 			if (block?.type === "text") {
-				this.stream.push({ type: "text_end", contentIndex: this.textIndex, content: block.text, partial: this.partial });
+				this.stream.push({
+					type: "text_end",
+					contentIndex: this.textIndex,
+					content: block.text,
+					partial: this.partial,
+				});
 			}
 		}
 	}

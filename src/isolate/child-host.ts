@@ -65,7 +65,8 @@ export function createChildIsolateHost(launch: IsolateLaunch = {}): GrokBuildIso
 	const execPath = launch.execPath ?? process.execPath;
 	const storePrefix = launch.storePrefix ?? GROK_BUILD_TEMP_PREFIX;
 	return {
-		acquire: (init) => startIsolate({ scriptPath, execPath, storePrefix, clocks, agentDir: launch.agentDir, init }),
+		acquire: (init) =>
+			startIsolate({ scriptPath, execPath, storePrefix, clocks, agentDir: launch.agentDir, init }),
 	};
 }
 
@@ -109,7 +110,12 @@ function savedCatalogJson(apiKey: string, agentDir: string | undefined): string 
 	return cached !== undefined ? JSON.stringify(cached) : undefined;
 }
 
-function bindChild(child: ChildProcess, storeDir: string, clocks: IsolateClocks, init: IsolateInit): Promise<GrokBuildIsolate> {
+function bindChild(
+	child: ChildProcess,
+	storeDir: string,
+	clocks: IsolateClocks,
+	init: IsolateInit,
+): Promise<GrokBuildIsolate> {
 	let death: IsolateUnavailableError | undefined;
 	let ready = false;
 	let disposing = false;
@@ -156,7 +162,11 @@ function bindChild(child: ChildProcess, storeDir: string, clocks: IsolateClocks,
 			slot.waiters = [];
 			for (const waiter of pending) waiter.reject(error);
 		}
-		if (!disposing && !emitted && (reason === "wedged" || reason === "crashed" || reason === "protocol")) {
+		if (
+			!disposing &&
+			!emitted &&
+			(reason === "wedged" || reason === "crashed" || reason === "protocol")
+		) {
 			emitted = true;
 			const event: IsolateEvent = { kind: reason, detail };
 			for (const listener of [...listeners]) listener(event);
@@ -183,7 +193,7 @@ function bindChild(child: ChildProcess, storeDir: string, clocks: IsolateClocks,
 		}
 	}
 
-		function post(message: ParentToChild): boolean {
+	function post(message: ParentToChild): boolean {
 		if (!child.connected) return false;
 		try {
 			return child.send(message);
@@ -199,7 +209,9 @@ function bindChild(child: ChildProcess, storeDir: string, clocks: IsolateClocks,
 			if (post(message)) return;
 			waiters.delete(message.id);
 			die(ready ? "crashed" : "boot", "Grok Build agent isolate channel closed.");
-			reject(death ?? new IsolateUnavailableError("crashed", "Grok Build agent isolate channel closed."));
+			reject(
+				death ?? new IsolateUnavailableError("crashed", "Grok Build agent isolate channel closed."),
+			);
 		});
 	}
 
@@ -275,7 +287,8 @@ function bindChild(child: ChildProcess, storeDir: string, clocks: IsolateClocks,
 			}
 		});
 		if (timer) clearTimeout(timer);
-		if (outcome === "timeout" && !death) die("wedged", "Grok Build agent isolate did not acknowledge cancel.");
+		if (outcome === "timeout" && !death)
+			die("wedged", "Grok Build agent isolate did not acknowledge cancel.");
 	}
 
 	async function steerRun(runId: string, text: string): Promise<SteerOutcome> {
@@ -283,7 +296,9 @@ function bindChild(child: ChildProcess, storeDir: string, clocks: IsolateClocks,
 		const reply = await rpc({ kind: "steer", id: randomUUID(), runId, text });
 		if (reply.kind !== "steer-ack") throw new Error("Grok Build agent isolate steer failed.");
 		if (reply.outcome === "queued") {
-			return reply.runId ? { outcome: "queued", run: materialize(reply.runId, true) } : { outcome: "queued" };
+			return reply.runId
+				? { outcome: "queued", run: materialize(reply.runId, true) }
+				: { outcome: "queued" };
 		}
 		return reply.outcome;
 	}
@@ -295,7 +310,11 @@ function bindChild(child: ChildProcess, storeDir: string, clocks: IsolateClocks,
 			confirmDeadlineMs: clocks.confirmDeadlineMs,
 			setTimer(callback, ms) {
 				const handle = setTimeout(callback, ms);
-				return { clear() { clearTimeout(handle); } };
+				return {
+					clear() {
+						clearTimeout(handle);
+					},
+				};
 			},
 			sendPing(seq) {
 				post({ kind: "ping", id: randomUUID(), seq });
@@ -311,7 +330,10 @@ function bindChild(child: ChildProcess, storeDir: string, clocks: IsolateClocks,
 		if (death) return;
 		const message = parseChildMessage(raw);
 		if (!message) {
-			die("protocol", `Grok Build agent isolate sent an unrecognized frame.${dumpUnrecognizedFrame(raw, init.apiKey)}`);
+			die(
+				"protocol",
+				`Grok Build agent isolate sent an unrecognized frame.${dumpUnrecognizedFrame(raw, init.apiKey)}`,
+			);
 			return;
 		}
 		if (message.kind === "ready") {
@@ -365,7 +387,12 @@ function bindChild(child: ChildProcess, storeDir: string, clocks: IsolateClocks,
 	function forwardTool(message: Extract<ChildToParent, { kind: "tool-execute" }>): void {
 		const tool = activeTools[message.name];
 		if (!tool) {
-			post({ kind: "tool-result", id: message.id, callId: message.callId, error: `Unknown tool ${message.name}.` });
+			post({
+				kind: "tool-result",
+				id: message.id,
+				callId: message.callId,
+				error: `Unknown tool ${message.name}.`,
+			});
 			return;
 		}
 		const context = message.toolCallId ? { toolCallId: message.toolCallId } : {};
@@ -374,7 +401,13 @@ function bindChild(child: ChildProcess, storeDir: string, clocks: IsolateClocks,
 				if (!death) post({ kind: "tool-result", id: message.id, callId: message.callId, result });
 			},
 			(error: unknown) => {
-				if (!death) post({ kind: "tool-result", id: message.id, callId: message.callId, error: errorText(error) });
+				if (!death)
+					post({
+						kind: "tool-result",
+						id: message.id,
+						callId: message.callId,
+						error: errorText(error),
+					});
 			},
 		);
 	}
@@ -454,7 +487,11 @@ function bindChild(child: ChildProcess, storeDir: string, clocks: IsolateClocks,
 	function finishExit(status: ExitStatus): void {
 		if (exitStatus) return;
 		exitStatus = status;
-		if (!death) die(ready ? "crashed" : "boot", `Grok Build agent isolate exited (${describeExit(status.code, status.signal)}).`);
+		if (!death)
+			die(
+				ready ? "crashed" : "boot",
+				`Grok Build agent isolate exited (${describeExit(status.code, status.signal)}).`,
+			);
 		disposeFinish?.();
 		const settled = exitStatus;
 		void rm(storeDir, { recursive: true, force: true }).finally(() => resolveExited(settled));
@@ -484,13 +521,16 @@ function bindChild(child: ChildProcess, storeDir: string, clocks: IsolateClocks,
 		mcp: init.mcp,
 		cwd: init.cwd,
 		storeDir,
-	}).then((reply) => {
-		if (reply.kind !== "ready") throw new IsolateUnavailableError("boot", "Grok Build agent isolate did not become ready.");
-		return isolate;
-	}).catch((error: unknown) => {
-		if (!death) die("boot", errorText(error));
-		return Promise.reject(death ?? error);
-	});
+	})
+		.then((reply) => {
+			if (reply.kind !== "ready")
+				throw new IsolateUnavailableError("boot", "Grok Build agent isolate did not become ready.");
+			return isolate;
+		})
+		.catch((error: unknown) => {
+			if (!death) die("boot", errorText(error));
+			return Promise.reject(death ?? error);
+		});
 	return created;
 }
 
@@ -530,8 +570,14 @@ function dumpUnrecognizedFrame(raw: unknown, apiKey: string): string {
 		const file = join(dir, `${randomUUID()}.json`);
 		let text: string;
 		try {
-			text = JSON.stringify(raw, (_key, value) =>
-				value instanceof Uint8Array ? { __bytes: Array.from(value), __encoding: value.constructor.name } : value, 2);
+			text = JSON.stringify(
+				raw,
+				(_key, value) =>
+					value instanceof Uint8Array
+						? { __bytes: Array.from(value), __encoding: value.constructor.name }
+						: value,
+				2,
+			);
 		} catch {
 			text = inspect(raw, { depth: 8 });
 		}

@@ -1,17 +1,12 @@
-import {
-	type InteractionUpdate,
-	type ModelSelection,
-	type SDKUserMessage,
-} from "@cursor/sdk";
+import { type InteractionUpdate, type ModelSelection, type SDKUserMessage } from "@cursor/sdk";
 import { grokBuildIsolateHost, type GrokBuildIsolate } from "./isolate/index.js";
 import { grokBuildModelSelection } from "./models.js";
-import { buildGrokBuildPrompt, grokBuildPromptImages, grokBuildReplayBudgetChars } from "./prompt.js";
 import {
-	ABORTED,
-	OpenBlocks,
-	promptText,
-	type GrokBuildTurn,
-} from "./session.js";
+	buildGrokBuildPrompt,
+	grokBuildPromptImages,
+	grokBuildReplayBudgetChars,
+} from "./prompt.js";
+import { ABORTED, OpenBlocks, promptText, type GrokBuildTurn } from "./session.js";
 import { applyCatalogCost, applyModelCalls, type ModelCallTokens } from "./usage.js";
 
 // A one-off stream (grokBuildStreamIsSide) cannot share the session's Grok Build agent: it
@@ -50,7 +45,10 @@ async function driveSideStream(
 	selection: ModelSelection,
 	signal: AbortSignal | undefined,
 ): Promise<void> {
-	const prompt = buildGrokBuildPrompt(turn.messages, grokBuildReplayBudgetChars(turn.model.contextWindow, turn.model.maxTokens));
+	const prompt = buildGrokBuildPrompt(
+		turn.messages,
+		grokBuildReplayBudgetChars(turn.model.contextWindow, turn.model.maxTokens),
+	);
 	const text = promptText(await turn.options?.onPayload?.({ text: prompt }, turn.model), prompt);
 	if (text.trim() === "") {
 		fail(turn, "Grok Build has no prompt text.");
