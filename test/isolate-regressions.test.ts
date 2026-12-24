@@ -103,6 +103,7 @@ function lines(path: string): string[] {
 afterEach(async () => {
 	delete process.env.PI_GROK_BUILD_ISOLATE_FIXTURE;
 	delete process.env.PI_GROK_BUILD_ISOLATE_SPAWN_LOG;
+	delete process.env.CURSOR_SDK_LOCAL_MODEL_CATALOG_JSON;
 	setGrokBuildIsolateScript(undefined);
 	setGrokBuildIsolateClocks({});
 	setGrokBuildIsolateHost(undefined);
@@ -262,16 +263,31 @@ describe("isolate regression findings", () => {
 			await rm(dir, { recursive: true, force: true });
 		}
 	});
-	it("retries the child after a boot failure instead of latching the fallback", async () => {
+	it("retries the child after a boot failure instead of latching the fallback", {
+		timeout: 15_000,
+	}, async () => {
 		const dir = await mkdtemp(join(tmpdir(), "pi-grok-build-probe-"));
 		const logPath = join(dir, "pids");
 		process.env.PI_GROK_BUILD_ISOLATE_FIXTURE = "boot-spin";
 		process.env.PI_GROK_BUILD_ISOLATE_SPAWN_LOG = logPath;
+		// The in-process fallback's Agent.create waits on a network model catalog
+		// before it can fail, and under concurrent suite load that wait once
+		// outgrew this test's 8s turn deadline. An empty local catalog makes the
+		// fallback fail fast and offline instead: the model is not in the list,
+		// so create rejects without a request.
+		process.env.CURSOR_SDK_LOCAL_MODEL_CATALOG_JSON = "[]";
+		// The spawn log records a child only once the child reaches the
+		// fixture's first line, so the boot clock must clear node child
+		// startup with room for a loaded machine. At 250ms a rare stall once
+		// killed the child before it wrote, and the count assertion below
+		// failed while every behavior assertion passed. Observed startup
+		// ranges from ~40ms idle to ~113ms under heavy load; 1000ms keeps a
+		// wide margin without slowing the test much.
 		setGrokBuildIsolateClocks({
 			pingMs: 40,
 			pongDeadlineMs: 80,
 			confirmDeadlineMs: 30,
-			bootMs: 250,
+			bootMs: 1_000,
 			gracefulMs: 80,
 		});
 		setGrokBuildIsolateScript(
@@ -312,6 +328,7 @@ describe("isolate regression findings", () => {
 			expect(warnings[0]).toMatch(/Falling back to an in-process agent/);
 		} finally {
 			console.warn = original;
+			delete process.env.CURSOR_SDK_LOCAL_MODEL_CATALOG_JSON;
 			for (const line of lines(logPath)) {
 				const pid = Number(line);
 				if (pid > 0) {
