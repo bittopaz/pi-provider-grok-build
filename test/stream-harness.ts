@@ -1,4 +1,4 @@
-import { normalizeContext, type AssistantMessage, type Model } from "@earendil-works/pi-ai";
+import { type AssistantMessage, type Model, normalizeContext } from "@earendil-works/pi-ai";
 
 export const model = {
 	id: "test-model",

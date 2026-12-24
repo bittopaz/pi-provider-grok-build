@@ -1,7 +1,7 @@
 import {
-	InteractionUpdateSchema,
 	type AgentUsage,
 	type InteractionUpdate,
+	InteractionUpdateSchema,
 	type ModelSelection,
 	type RunResult,
 	type SDKCustomToolResult,
@@ -322,7 +322,7 @@ function imageBytesToBase64(data: unknown): string | undefined {
 	for (let index = 0; index < bytes.length; index += 1) {
 		const key = String(index);
 		const byte = data[key];
-		if (!Object.prototype.hasOwnProperty.call(data, key) || !isByte(byte)) return undefined;
+		if (!Object.hasOwn(data, key) || !isByte(byte)) return undefined;
 		bytes[index] = byte;
 	}
 	return Buffer.from(bytes).toString("base64");

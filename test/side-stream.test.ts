@@ -13,14 +13,14 @@ vi.mock("@cursor/sdk", () => ({
 	},
 }));
 
+import { setGrokBuildIsolateHost } from "../src/isolate/index.js";
+import { createInProcessIsolateHost } from "../src/isolate/inprocess.js";
 import {
 	resetGrokBuildSession,
 	setGrokBuildSessionId,
 	setGrokBuildToolSource,
 	streamGrokBuild,
 } from "../src/provider.js";
-import { setGrokBuildIsolateHost } from "../src/isolate/index.js";
-import { createInProcessIsolateHost } from "../src/isolate/inprocess.js";
 
 setGrokBuildIsolateHost(createInProcessIsolateHost());
 
@@ -313,6 +313,7 @@ describe("one-off streams outside the session", () => {
 		// The parked call belongs to the session: the one-off call neither resolves
 		// nor rejects it.
 		expect(execPromise).toBeDefined();
+		// biome-ignore lint/style/noNonNullAssertion: guarded by the toBeDefined assertion above
 		expect(await outcome(execPromise!, 150)).toBe("PENDING");
 
 		// The session's next turn, carrying the tool result, resolves the park on
@@ -334,6 +335,7 @@ describe("one-off streams outside the session", () => {
 		);
 		await vi.waitFor(() => expect(execPromise).toBeDefined());
 		await delay(100);
+		// biome-ignore lint/style/noNonNullAssertion: guarded by the waitFor assertion above
 		expect(await outcome(execPromise!, 300)).toBe("settled");
 		expect(sdk.create).toHaveBeenCalledTimes(2);
 	});

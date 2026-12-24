@@ -17,9 +17,9 @@ vi.mock("@cursor/sdk", () => ({
 	},
 }));
 
-import { resetGrokBuildSession, setGrokBuildToolSource, streamGrokBuild } from "../src/provider.js";
 import { setGrokBuildIsolateHost } from "../src/isolate/index.js";
 import { createInProcessIsolateHost } from "../src/isolate/inprocess.js";
+import { resetGrokBuildSession, setGrokBuildToolSource, streamGrokBuild } from "../src/provider.js";
 
 setGrokBuildIsolateHost(createInProcessIsolateHost());
 

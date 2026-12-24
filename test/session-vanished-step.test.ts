@@ -1,8 +1,8 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { isRetryableAssistantError } from "@earendil-works/pi-ai";
-import { mkdtemp, readFile, readdir, rm } from "node:fs/promises";
+import { mkdtemp, readdir, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { isRetryableAssistantError } from "@earendil-works/pi-ai";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { model, transcript } from "./stream-harness.js";
 
 const sdk = vi.hoisted(() => ({
@@ -22,10 +22,10 @@ vi.mock("@cursor/sdk", () => ({
 	},
 }));
 
-import { resetGrokBuildSession, setGrokBuildToolSource, streamGrokBuild } from "../src/provider.js";
 import { setGrokBuildIsolateHost } from "../src/isolate/index.js";
 import { createInProcessIsolateHost } from "../src/isolate/inprocess.js";
-import { TURN_DEADLINE_MS, setGrokBuildTurnDeadlineMs } from "../src/session.js";
+import { resetGrokBuildSession, setGrokBuildToolSource, streamGrokBuild } from "../src/provider.js";
+import { setGrokBuildTurnDeadlineMs, TURN_DEADLINE_MS } from "../src/session.js";
 
 setGrokBuildIsolateHost(createInProcessIsolateHost());
 

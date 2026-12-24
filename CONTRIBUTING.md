@@ -13,11 +13,11 @@ The GitHub workflows run all three commands, so run them before you push.
 ```sh
 npm test
 npm run typecheck
-npm run format:check
+npm run check:biome
 npm run build
 ```
 
-Formatting is [Biome](https://biomejs.dev) at 100 columns with tab indentation; `biome.json` holds the settings. Run `npm run format` to fix formatting. Locally `mise use -g biome` installs the same formatter.
+Formatting and linting are [Biome](https://biomejs.dev) at 100 columns with tab indentation; `biome.json` holds the settings. Run `npm run format` to fix formatting and `npx biome check --write .` to apply lint fixes. Locally `mise use -g biome` installs the same tool.
 
 ## Ship a release
 

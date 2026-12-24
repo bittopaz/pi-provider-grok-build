@@ -18,9 +18,9 @@ vi.mock("@cursor/sdk", () => ({
 	},
 }));
 
-import { resetGrokBuildSession, setGrokBuildToolSource, streamGrokBuild } from "../src/provider.js";
 import { setGrokBuildIsolateHost } from "../src/isolate/index.js";
 import { createInProcessIsolateHost } from "../src/isolate/inprocess.js";
+import { resetGrokBuildSession, setGrokBuildToolSource, streamGrokBuild } from "../src/provider.js";
 
 setGrokBuildIsolateHost(createInProcessIsolateHost());
 
@@ -83,7 +83,6 @@ describe("empty-argument rejection count accounting", () => {
 
 	it("delivers a valid sibling on the quiet gap when its rejected sibling is redelivered with empty arguments", async () => {
 		setGrokBuildToolSource(grepSpec);
-		let first: Promise<unknown> | undefined;
 		let second: Promise<unknown> | undefined;
 		const send = vi.fn(async (_text: string, options: SendOptions) => {
 			const execute = options.local?.customTools?.grep?.execute;
@@ -93,7 +92,7 @@ describe("empty-argument rejection count accounting", () => {
 			execute({ pattern: "x" }, { toolCallId: "call-good" });
 			// Grok Build redelivers the same tool call id (see 0.0.5: repeated delivery
 			// of a tool call). The redelivery still carries empty arguments.
-			first = execute({}, { toolCallId: "call-bad" });
+			execute({}, { toolCallId: "call-bad" });
 			second = execute({}, { toolCallId: "call-bad" });
 			return { wait: () => new Promise<never>(() => undefined), cancel: async () => undefined };
 		});

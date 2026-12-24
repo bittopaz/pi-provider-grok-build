@@ -105,6 +105,7 @@ describe("logGrokBuildToolArgs", () => {
 		);
 		const lines = (await readFile(file, "utf8")).trim().split("\n");
 		expect(lines).toHaveLength(2);
+		// biome-ignore lint/style/noNonNullAssertion: guarded by the toHaveLength assertion above
 		const first = JSON.parse(lines[0]!) as Record<string, unknown>;
 		expect(first).toMatchObject({
 			toolCallId: "a",
@@ -113,6 +114,7 @@ describe("logGrokBuildToolArgs", () => {
 			translated: { path: "x", edits: [] },
 		});
 		expect(typeof first.time).toBe("string");
+		// biome-ignore lint/style/noNonNullAssertion: guarded by the toHaveLength assertion above
 		expect((JSON.parse(lines[1]!) as Record<string, unknown>).raw).toEqual({ edits: [] });
 	});
 

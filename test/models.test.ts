@@ -12,6 +12,7 @@ vi.mock("@cursor/sdk", () => ({
 	Cursor: { models: { list: sdk.list } },
 }));
 
+import { writeCachedGrokBuildModels } from "../src/model-cache.js";
 import {
 	FALLBACK_CURSOR_MODEL_ID,
 	grokBuildModelFromListItem,
@@ -19,7 +20,6 @@ import {
 	loadGrokBuildModels,
 	rememberedGrokBuildModels,
 } from "../src/models.js";
-import { writeCachedGrokBuildModels } from "../src/model-cache.js";
 
 function listTokenCount(count: number): string {
 	if (count >= 1_000_000) {

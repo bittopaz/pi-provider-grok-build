@@ -1,4 +1,4 @@
-import { spawn, type ChildProcess } from "node:child_process";
+import { type ChildProcess, spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -8,12 +8,11 @@ import { fileURLToPath } from "node:url";
 import { inspect } from "node:util";
 import type { InteractionUpdate, RunResult } from "@cursor/sdk";
 import { readCachedGrokBuildModels } from "../model-cache.js";
+import { errorText, scrubGrokBuildText } from "../output.js";
 import { GROK_BUILD_TEMP_PREFIX, grokBuildTempDir } from "../temp-paths.js";
 import {
-	IsolateUnavailableError,
-	currentIsolateClocks,
-	parseChildMessage,
 	type ChildToParent,
+	currentIsolateClocks,
 	type GrokBuildIsolate,
 	type GrokBuildIsolateHost,
 	type GrokBuildIsolateRun,
@@ -23,11 +22,12 @@ import {
 	type IsolateInit,
 	type IsolateTool,
 	type IsolateToolSpec,
+	IsolateUnavailableError,
 	type ParentToChild,
+	parseChildMessage,
 	type SteerOutcome,
 } from "./index.js";
 import { createIsolateSupervisor, type IsolateSupervisor } from "./supervisor.js";
-import { errorText, scrubGrokBuildText } from "../output.js";
 
 export type IsolateLaunch = {
 	scriptPath?: string;

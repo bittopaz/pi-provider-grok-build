@@ -6,12 +6,14 @@ vi.mock("@cursor/sdk", () => ({
 	Agent: { create: sdk.create },
 	Cursor: { models: { list: vi.fn() } },
 	JsonlLocalAgentStore: class {
+		// biome-ignore lint/complexity/noUselessConstructor: types the mock's construction signature
 		constructor(_r: string) {}
 	},
 }));
-import { resetGrokBuildSession, setGrokBuildToolSource, streamGrokBuild } from "../src/provider.js";
+
 import { setGrokBuildIsolateHost } from "../src/isolate/index.js";
 import { createInProcessIsolateHost } from "../src/isolate/inprocess.js";
+import { resetGrokBuildSession, setGrokBuildToolSource, streamGrokBuild } from "../src/provider.js";
 
 setGrokBuildIsolateHost(createInProcessIsolateHost());
 

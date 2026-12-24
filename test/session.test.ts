@@ -2,8 +2,8 @@ import { existsSync } from "node:fs";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { isRetryableAssistantError } from "@earendil-works/pi-ai";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { assistant, model, transcript } from "./stream-harness.js";
 
 const sdk = vi.hoisted(() => ({
@@ -23,16 +23,16 @@ vi.mock("@cursor/sdk", () => ({
 	},
 }));
 
+import { setGrokBuildIsolateHost } from "../src/isolate/index.js";
+import { createInProcessIsolateHost } from "../src/isolate/inprocess.js";
 import { grokBuildReplayBudgetChars } from "../src/prompt.js";
+import { resetGrokBuildSession, setGrokBuildToolSource, streamGrokBuild } from "../src/provider.js";
 import {
 	grokBuildPrefillAllowanceMs,
 	PREFILL_MS_PER_TOKEN,
-	TURN_DEADLINE_MS,
 	setGrokBuildTurnDeadlineMs,
+	TURN_DEADLINE_MS,
 } from "../src/session.js";
-import { resetGrokBuildSession, setGrokBuildToolSource, streamGrokBuild } from "../src/provider.js";
-import { setGrokBuildIsolateHost } from "../src/isolate/index.js";
-import { createInProcessIsolateHost } from "../src/isolate/inprocess.js";
 
 setGrokBuildIsolateHost(createInProcessIsolateHost());
 
@@ -71,7 +71,7 @@ describe("streamGrokBuild", () => {
 	}
 
 	it("sends the earlier user turn with the current one", async () => {
-		const send = vi.fn(async (text: string) => ({
+		const send = vi.fn(async (_text: string) => ({
 			wait: async () => ({ status: "finished", result: "ok" }),
 			cancel: async () => undefined,
 		}));
@@ -113,7 +113,7 @@ describe("streamGrokBuild", () => {
 	});
 
 	it("keeps the latest user text when the replay is longer than the context window", async () => {
-		const send = vi.fn(async (text: string) => ({
+		const send = vi.fn(async (_text: string) => ({
 			wait: async () => ({ status: "finished", result: "ok" }),
 			cancel: async () => undefined,
 		}));
@@ -139,7 +139,7 @@ describe("streamGrokBuild", () => {
 	});
 
 	it("puts Pi's instructions in the user message", async () => {
-		const send = vi.fn(async (text: string) => ({
+		const send = vi.fn(async (_text: string) => ({
 			wait: async () => ({ status: "finished", result: "ok" }),
 			cancel: async () => undefined,
 		}));
@@ -591,7 +591,6 @@ describe("streamGrokBuild", () => {
 					inputSchema: { type: "object", properties: { path: { type: "string" } } },
 				},
 			]);
-			let parked: Promise<unknown> | undefined;
 			const send = vi.fn(
 				async (
 					_text: string,
@@ -610,7 +609,7 @@ describe("streamGrokBuild", () => {
 				) => {
 					const execute = options.local?.customTools?.read?.execute;
 					if (!execute) throw new Error("expected a read custom tool");
-					parked = execute({ path: "README.org" }, { toolCallId: "call-1" });
+					execute({ path: "README.org" }, { toolCallId: "call-1" });
 					return {
 						// The run dies silently once the tool result resumes it: wait never
 						// settles and no update ever arrives.
@@ -4426,7 +4425,7 @@ describe("streamGrokBuild", () => {
 				};
 			},
 		);
-		const freshSend = vi.fn(async (text: string) => ({
+		const freshSend = vi.fn(async (_text: string) => ({
 			wait: async () => ({ status: "finished" as const, result: "clean reply" }),
 			cancel: async () => undefined,
 		}));

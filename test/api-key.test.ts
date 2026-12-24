@@ -22,6 +22,7 @@ describe("normalizeGrokBuildApiKey", () => {
 		expect(normalizeGrokBuildApiKey("  ")).toBeUndefined();
 		expect(normalizeGrokBuildApiKey("GROK_BUILD_API_KEY")).toBeUndefined();
 		expect(normalizeGrokBuildApiKey("$GROK_BUILD_API_KEY")).toBeUndefined();
+		// biome-ignore lint/suspicious/noTemplateCurlyInString: the literal unexpanded form is the input under test
 		expect(normalizeGrokBuildApiKey("${GROK_BUILD_API_KEY}")).toBeUndefined();
 		expect(
 			normalizeGrokBuildApiKey("pi-provider-grok-build-grok-build-api-key-placeholder"),

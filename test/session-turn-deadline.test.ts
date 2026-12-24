@@ -18,14 +18,14 @@ vi.mock("@cursor/sdk", () => ({
 	},
 }));
 
-import { resetGrokBuildSession, streamGrokBuild } from "../src/provider.js";
 import { setGrokBuildIsolateHost } from "../src/isolate/index.js";
 import { createInProcessIsolateHost } from "../src/isolate/inprocess.js";
+import { resetGrokBuildSession, streamGrokBuild } from "../src/provider.js";
 import {
 	GROK_BUILD_TURN_DEADLINE_SECONDS_ENV,
-	TURN_DEADLINE_MS,
 	grokBuildTurnDeadlineOverrideMs,
 	setGrokBuildTurnDeadlineMs,
+	TURN_DEADLINE_MS,
 } from "../src/session.js";
 
 setGrokBuildIsolateHost(createInProcessIsolateHost());

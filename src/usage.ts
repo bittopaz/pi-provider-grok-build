@@ -1,4 +1,4 @@
-import { type Api, type AssistantMessage, type Model, type Usage } from "@earendil-works/pi-ai";
+import type { Api, AssistantMessage, Model, Usage } from "@earendil-works/pi-ai";
 
 export type ModelCallTokens = {
 	inputTokens: number;

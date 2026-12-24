@@ -1,6 +1,7 @@
 import type { SDKJsonValue } from "@cursor/sdk";
-import { getAgentDir, type ExtensionAPI, type ToolInfo } from "@earendil-works/pi-coding-agent";
+import { type ExtensionAPI, getAgentDir, type ToolInfo } from "@earendil-works/pi-coding-agent";
 import { normalizeGrokBuildApiKey } from "./api-key.js";
+import { setGrokBuildIsolateAgentDir } from "./isolate/index.js";
 import {
 	fallbackGrokBuildModel,
 	loadGrokBuildModels,
@@ -12,9 +13,8 @@ import {
 	setGrokBuildToolSource,
 	streamGrokBuild,
 } from "./provider.js";
-import { setGrokBuildIsolateAgentDir } from "./isolate/index.js";
+import type { GrokBuildToolSpec } from "./session.js";
 import { appendEarlierGrokBuildCalls } from "./usage.js";
-import { type GrokBuildToolSpec } from "./session.js";
 
 function plainSchema(parameters: unknown): Record<string, SDKJsonValue> | undefined {
 	try {

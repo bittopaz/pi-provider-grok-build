@@ -6,19 +6,19 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
+import { createChildIsolateHost } from "../src/isolate/child-host.js";
 import {
+	type GrokBuildIsolate,
+	type IsolateClocks,
 	IsolateUnavailableError,
 	parseChildMessage,
-	parseParentMessage,
 	setGrokBuildIsolateClocks,
 	setGrokBuildIsolateHost,
 	setGrokBuildIsolateScript,
-	type GrokBuildIsolate,
-	type IsolateClocks,
 } from "../src/isolate/index.js";
-import { createChildIsolateHost } from "../src/isolate/child-host.js";
 import { resetGrokBuildSession, streamGrokBuild } from "../src/provider.js";
 import { model as sessionModel, transcript } from "./stream-harness.js";
+
 const model = { id: "m" };
 const fast: IsolateClocks = {
 	pingMs: 40,
@@ -56,17 +56,6 @@ function alive(pid: number): boolean {
 		return true;
 	} catch {
 		return false;
-	}
-}
-// Windows reports a killed process as exit code 1 with no signal; POSIX
-// reports the SIGKILL signal and a null code.
-function expectKilled(status: { code: number | null; signal: string | null }): void {
-	if (process.platform === "win32") {
-		expect(status.code).toBe(1);
-		expect(status.signal).toBeNull();
-	} else {
-		expect(status.code).toBeNull();
-		expect(status.signal).toBe("SIGKILL");
 	}
 }
 async function acquire(

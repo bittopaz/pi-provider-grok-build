@@ -8,7 +8,7 @@ import {
 	type SDKJsonValue,
 } from "@cursor/sdk";
 import { errorText, withMutedSdkOutput } from "../output.js";
-import { parseParentMessage, type ChildToParent, type ParentToChild } from "./index.js";
+import { type ChildToParent, type ParentToChild, parseParentMessage } from "./index.js";
 
 const runs = new Map<string, Run>();
 const toolWaiters = new Map<

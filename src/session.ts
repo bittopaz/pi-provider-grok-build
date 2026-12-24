@@ -1,21 +1,20 @@
 import { randomUUID } from "node:crypto";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { grokBuildTempDir } from "./temp-paths.js";
-import {
-	type InteractionUpdate,
-	type ModelSelection,
-	type SDKCustomToolContent,
-	type SDKCustomToolResult,
-	type SDKJsonValue,
-	type SDKUserMessage,
-	type ToolCall as SDKToolCall,
+import type {
+	InteractionUpdate,
+	ModelSelection,
+	SDKCustomToolContent,
+	SDKCustomToolResult,
+	SDKJsonValue,
+	ToolCall as SDKToolCall,
+	SDKUserMessage,
 } from "@cursor/sdk";
 import {
-	getCurrentSystemPrompt,
 	type Api,
 	type AssistantMessage,
 	type AssistantMessageEventStream,
+	getCurrentSystemPrompt,
 	type JsonObject,
 	type Message,
 	type Model,
@@ -24,15 +23,13 @@ import {
 	type ToolResultMessage,
 	type Usage,
 } from "@earendil-works/pi-ai";
-import { grokBuildModelSelection } from "./models.js";
-import { logGrokBuildToolArgs } from "./tool-args-debug.js";
-import { grokBuildTurnTraceEnabled, traceGrokBuildTurn } from "./turn-trace.js";
 import {
-	grokBuildIsolateHost,
 	type GrokBuildIsolate,
 	type GrokBuildIsolateRun,
+	grokBuildIsolateHost,
 	type IsolateTool,
 } from "./isolate/index.js";
+import { grokBuildModelSelection } from "./models.js";
 import {
 	buildGrokBuildPrompt,
 	grokBuildMessageMark,
@@ -41,6 +38,9 @@ import {
 	grokBuildReplayBudgetChars,
 	REPLAY_CHARS_PER_TOKEN,
 } from "./prompt.js";
+import { grokBuildTempDir } from "./temp-paths.js";
+import { logGrokBuildToolArgs } from "./tool-args-debug.js";
+import { grokBuildTurnTraceEnabled, traceGrokBuildTurn } from "./turn-trace.js";
 import { applyCatalogCost, applyModelCalls, type ModelCallTokens } from "./usage.js";
 
 export const ABORTED = "Grok Build request was aborted.";
@@ -1181,7 +1181,7 @@ function dumpVanishedCall(
 	try {
 		const dir = grokBuildTempDir("vanished-call");
 		mkdirSync(dir, { recursive: true });
-		const file = join(dir, randomUUID() + ".json");
+		const file = join(dir, `${randomUUID()}.json`);
 		writeFileSync(
 			file,
 			scrub(

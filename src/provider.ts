@@ -10,7 +10,6 @@ import {
 } from "@earendil-works/pi-ai";
 import { resolveGrokBuildApiKey } from "./api-key.js";
 import { scrubGrokBuildText } from "./output.js";
-import { runGrokBuildSideStream } from "./side-stream.js";
 import {
 	grokBuildStreamIsSide,
 	resetGrokBuildSession,
@@ -18,6 +17,7 @@ import {
 	setGrokBuildSessionId,
 	setGrokBuildToolSource,
 } from "./session.js";
+import { runGrokBuildSideStream } from "./side-stream.js";
 
 const MISSING_KEY = "Grok Build needs an API key from GROK_BUILD_API_KEY or /login.";
 

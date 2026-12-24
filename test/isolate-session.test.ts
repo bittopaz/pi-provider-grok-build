@@ -3,8 +3,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
-import { setGrokBuildIsolateHost } from "../src/isolate/index.js";
 import { createChildIsolateHost } from "../src/isolate/child-host.js";
+import { setGrokBuildIsolateHost } from "../src/isolate/index.js";
 import { resetGrokBuildSession, streamGrokBuild } from "../src/provider.js";
 import { model, transcript } from "./stream-harness.js";
 

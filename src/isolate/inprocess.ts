@@ -1,15 +1,15 @@
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { Agent, JsonlLocalAgentStore, type AgentUsage, type Run, type SDKAgent } from "@cursor/sdk";
+import { Agent, type AgentUsage, JsonlLocalAgentStore, type Run, type SDKAgent } from "@cursor/sdk";
 import { withMutedSdkOutput } from "../output.js";
 import { GROK_BUILD_TEMP_PREFIX } from "../temp-paths.js";
 import {
-	IsolateUnavailableError,
 	type GrokBuildIsolate,
 	type GrokBuildIsolateHost,
 	type GrokBuildIsolateRun,
 	type IsolateEvent,
+	IsolateUnavailableError,
 	type SteerOutcome,
 } from "./index.js";
 

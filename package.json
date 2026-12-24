@@ -43,7 +43,7 @@
     "typecheck:src": "node ./node_modules/typescript/bin/tsc --noEmit",
     "typecheck:tests": "node ./node_modules/typescript/bin/tsc -p tsconfig.test.json --noEmit",
     "format": "biome format --write .",
-    "format:check": "biome format .",
+    "check:biome": "biome check .",
     "check:contract": "./scripts/contract-checks.sh",
     "test": "vitest run"
   },
