@@ -5,7 +5,6 @@ const sdk = vi.hoisted(() => ({ create: vi.fn() }));
 vi.mock("@cursor/sdk", () => ({
 	Agent: { create: sdk.create },
 	Cursor: { models: { list: vi.fn() } },
-	emptyFs: () => ({ kind: "empty-fs" }),
 	JsonlLocalAgentStore: class { constructor(_r: string) {} },
 }));
 import { resetGrokBuildSession, setGrokBuildToolSource, streamGrokBuild } from "../src/provider.js";

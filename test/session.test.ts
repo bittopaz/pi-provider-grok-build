@@ -14,7 +14,6 @@ const sdk = vi.hoisted(() => ({
 vi.mock("@cursor/sdk", () => ({
 	Agent: { create: sdk.create },
 	Cursor: { models: { list: vi.fn() } },
-	emptyFs: () => ({ kind: "empty-fs" }),
 	JsonlLocalAgentStore: class {
 		rootDir: string;
 		constructor(rootDir: string) {
@@ -82,7 +81,7 @@ describe("streamGrokBuild", () => {
 		expect(sdk.create.mock.calls[0]?.[0]).toMatchObject({
 			tools: [],
 			model: { id: "test-model" },
-			local: { fs: { kind: "empty-fs" } },
+			local: {},
 		});
 	});
 
@@ -128,7 +127,6 @@ describe("streamGrokBuild", () => {
 		expect(sdk.create.mock.calls[0]?.[0]).toMatchObject({
 			local: {
 				settingSources: [],
-				fs: { kind: "empty-fs" },
 			},
 		});
 		expect(sdk.create.mock.calls[0]?.[0].systemPrompt).toBeUndefined();
@@ -347,7 +345,7 @@ describe("streamGrokBuild", () => {
 		});
 		expect(sdk.create.mock.calls[0]?.[0]).toMatchObject({
 			tools: ["mcp"],
-			local: { settingSources: [], fs: { kind: "empty-fs" } },
+			local: { settingSources: [] },
 		});
 
 		const answered = await streamGrokBuild(model, transcript([

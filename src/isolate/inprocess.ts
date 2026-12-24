@@ -3,7 +3,6 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
 	Agent,
-	emptyFs,
 	JsonlLocalAgentStore,
 	type AgentUsage,
 	type Run,
@@ -31,7 +30,6 @@ export function createInProcessIsolateHost(): GrokBuildIsolateHost {
 					tools: init.mcp ? ["mcp"] : [],
 					local: {
 						cwd: init.cwd,
-						fs: emptyFs(),
 						store: new JsonlLocalAgentStore(storeDir),
 						settingSources: [],
 					},

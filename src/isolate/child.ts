@@ -1,6 +1,5 @@
 import {
 	Agent,
-	emptyFs,
 	JsonlLocalAgentStore,
 	type Run,
 	type SDKAgent,
@@ -87,7 +86,6 @@ async function boot(message: Extract<ParentToChild, { kind: "create" }>): Promis
 			tools: message.mcp ? ["mcp"] : [],
 			local: {
 				cwd: message.cwd,
-				fs: emptyFs(),
 				store: new JsonlLocalAgentStore(message.storeDir),
 				settingSources: [],
 			},

@@ -8,7 +8,6 @@ const sdk = vi.hoisted(() => ({
 vi.mock("@cursor/sdk", () => ({
 	Agent: { create: sdk.create },
 	Cursor: { models: { list: vi.fn() } },
-	emptyFs: () => ({ kind: "empty-fs" }),
 	JsonlLocalAgentStore: class {
 		constructor(public readonly rootDir: string) {}
 	},
