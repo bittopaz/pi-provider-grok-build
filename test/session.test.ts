@@ -377,6 +377,60 @@ describe("streamGrokBuild", () => {
 		await expect(toolResult).resolves.toBe("notes body");
 	});
 
+	it("passes a large tool result through unchanged", async () => {
+		setGrokBuildToolSource(() => [{
+			name: "read",
+			description: "Read file contents",
+			inputSchema: { type: "object", properties: { path: { type: "string" } } },
+		}]);
+		const body = "x".repeat(20_000);
+		let toolResult: Promise<unknown> | undefined;
+		const send = vi.fn(async (_text: string, options: {
+			local?: { customTools?: { read?: { execute: (args: { path: string }, context: { toolCallId: string }) => Promise<unknown> } } };
+		}) => {
+			const execute = options.local?.customTools?.read?.execute;
+			if (!execute) throw new Error("expected a read custom tool");
+			toolResult = execute({ path: "big.txt" }, { toolCallId: "call-1" });
+			return {
+				wait: () => toolResult?.then(
+					() => ({ status: "finished" as const, result: "done" }),
+					() => ({ status: "cancelled" as const }),
+				),
+				cancel: async () => undefined,
+			};
+		});
+		finishedAgent(send);
+
+		const called = await streamGrokBuild(model, transcript([
+			{ role: "user", content: "read big.txt", timestamp: 1 },
+		]), { apiKey: "test-key" }).result();
+
+		const answered = await streamGrokBuild(model, transcript([
+			{ role: "user", content: "read big.txt", timestamp: 1 },
+			{
+				role: "assistant",
+				content: [{ type: "toolCall", id: "call-1", name: "read", arguments: { path: "big.txt" } }],
+				api: "grok-build-sdk",
+				provider: "grok-build",
+				model: model.id,
+				usage: called.usage,
+				stopReason: "toolUse",
+				timestamp: 2,
+			},
+			{
+				role: "toolResult",
+				toolCallId: "call-1",
+				toolName: "read",
+				content: [{ type: "text", text: body }],
+				isError: false,
+				timestamp: 3,
+			},
+		]), { apiKey: "test-key" }).result();
+
+		expect(answered.stopReason).toBe("stop");
+		await expect(toolResult).resolves.toBe(body);
+	});
+
 	it("fails a silent run at the turn deadline", async () => {
 		setGrokBuildTurnDeadlineMs(250);
 		try {
