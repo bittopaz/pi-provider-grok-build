@@ -13,7 +13,7 @@ This package is a Pi provider that registers `grok-build`, lists models with `Cu
 - `src/isolate/` — the child isolate protocol, host, and supervisor
 - `src/side-stream.ts` — one-off streams outside the session
 - `src/usage.ts` — usage arithmetic and cost reconciliation
-- `src/tool-result.ts`, `src/output.ts`, `src/turn-trace.ts`, `src/tool-args-debug.ts`, `src/temp-paths.ts` — tool-result shortening, output muting and secret scrubbing, debug logs, temp path ownership
+- `src/output.ts`, `src/turn-trace.ts`, `src/tool-args-debug.ts`, `src/temp-paths.ts` — output muting and secret scrubbing, debug logs, temp path ownership
 - `src/api-key.ts` — API key resolution
 
 ## Checks

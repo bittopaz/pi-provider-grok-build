@@ -62,7 +62,6 @@ These are all the files the extension writes.
 | File | Purpose |
 | --- | --- |
 | `~/.pi/agent/grok-build-model-list.json` | The model catalog, saved after every successful list. Pi reuses it while the network is off or a list call fails. Delete it any time. The next successful list rewrites it. |
-| `<temp>/pi-grok-build-tool-output/` | A tool result whose JSON encoding exceeds 11,000 bytes is written here, and the model is told to read that file. |
 | `<temp>/grok-build-tool-args-debug.jsonl` | The tool-argument log. Created only while `PI_GROK_BUILD_TOOL_ARGS_DEBUG` is set. |
 | `<temp>/pi-grok-build-turn-trace.jsonl` | The turn trace. Created only while `PI_GROK_BUILD_TURN_TRACE` is set. |
 

@@ -27,7 +27,6 @@ import {
 import { grokBuildModelSelection } from "./models.js";
 import { logGrokBuildToolArgs } from "./tool-args-debug.js";
 import { grokBuildTurnTraceEnabled, traceGrokBuildTurn } from "./turn-trace.js";
-import { grokBuildToolResultText } from "./tool-result.js";
 import { grokBuildIsolateHost, type GrokBuildIsolate, type GrokBuildIsolateRun, type IsolateTool } from "./isolate/index.js";
 import { buildGrokBuildPrompt, grokBuildMessageMark, grokBuildPendingUserText, grokBuildPromptImages, grokBuildReplayBudgetChars, REPLAY_CHARS_PER_TOKEN } from "./prompt.js";
 import { applyCatalogCost, applyModelCalls, type ModelCallTokens } from "./usage.js";
@@ -560,7 +559,7 @@ function combinedEditResult(ids: readonly string[], results: ReadonlyMap<string,
 		const text = message.content.flatMap((block) => block.type === "text" ? [block.text] : []).join("\n");
 		if (text.length > 0) texts.push(text);
 	}
-	const body = grokBuildToolResultText(texts.join("\n"));
+	const body = texts.join("\n");
 	if (failed) return { content: [{ type: "text", text: body.length > 0 ? body : "Tool failed." }], isError: true };
 	return body;
 }
@@ -569,7 +568,7 @@ function sdkResult(message: ToolResultMessage): SDKCustomToolResult {
 	const blocks: SDKCustomToolContent[] = [];
 	for (const block of message.content) {
 		if (block.type === "text" && block.text.length > 0) {
-			blocks.push({ type: "text", text: grokBuildToolResultText(block.text) });
+			blocks.push({ type: "text", text: block.text });
 		}
 		if (block.type === "image" && block.data.length > 0) {
 			blocks.push({ type: "image", data: block.data, mimeType: block.mimeType });

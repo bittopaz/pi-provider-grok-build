@@ -90,7 +90,7 @@ grep -q "appendText(delta: string)" "$MODELS_DIR/dep/openblocks-copy.ts" \
 	|| { echo "openblocks-copy.ts is missing appendText; update the extraction range in check.sh"; exit 1; }
 
 # --- run the models ------------------------------------------------------------
-ALL_MODELS="usage selection replay blocks toolresult costfooter flush"
+ALL_MODELS="usage selection replay blocks costfooter flush"
 if [ "$#" -gt 0 ]; then RUN="$*"; else RUN="$ALL_MODELS"; fi
 for m in $RUN; do
 	[ -f "$MODELS_DIR/$m.tla.ts" ] || { echo "unknown model: $m (expected one of: $ALL_MODELS)"; exit 1; }
