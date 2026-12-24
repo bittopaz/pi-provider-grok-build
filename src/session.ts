@@ -60,6 +60,15 @@ type Sink = {
 	answerStreamed: boolean;
 	// Live text streamed inside the current step. A step-started clears it.
 	stepHasAnswer: boolean;
+	// Live thinking this sink streamed. Thinking flushed from held at open
+	// does not count, because that fragment continues a torn sentence.
+	thinkingStreamed: boolean;
+	// A completed step left this sink open after it streamed live text or
+	// thinking, so the next live delta of that kind starts a new generation.
+	// Only a step-completed proves a generation ended: a step-started alone
+	// can repeat or land mid-stream inside one live generation.
+	textGapArmed: boolean;
+	thinkingGapArmed: boolean;
 	// Grok Build declared the turn over after this sink streamed its answer.
 	turnEnded: boolean;
 	// This step streamed answer text and then thinking with no tool set
@@ -164,7 +173,18 @@ type SplitEdit = {
 };
 
 const splitEdits = new Map<string, SplitEdit>();
-const held = { text: "", thinking: [] as string[], thinkingOpen: false };
+// A generation boundary can pass while no sink is open: a steered run
+// streams the next step's deltas into these buffers before the resumed
+// turn opens its sink. The gap flags mirror the sink's for the junctions
+// inside them, armed by a step-completed that arrives while held and
+// spent by the first held delta of each kind.
+const held = {
+	text: "",
+	thinking: [] as string[],
+	thinkingOpen: false,
+	textGapArmed: false,
+	thinkingGapArmed: false,
+};
 
 function clearHeldThinking(): void {
 	held.thinking = [];
@@ -793,10 +813,17 @@ const HOLD_TAIL_MAX_CHARS = 2000;
 // mid-word — the model streams "it" and continues "s a closure" on the next
 // delta — so a tail that ends on one is torn and held for the next provider
 // call.
+// The character that ends a sentence, through any closing quotes, or
+// undefined when the text does not end sentence-final.
+function sentenceTerminal(text: string): string | undefined {
+	let end = text.length;
+	while (end > 0 && SENTENCE_CLOSING_QUOTE.test(text.charAt(end - 1))) end--;
+	const terminal = text.charAt(end - 1);
+	return end > 0 && SENTENCE_TERMINAL.test(terminal) ? terminal : undefined;
+}
+
 function endsSentenceFinal(trimmed: string): boolean {
-	let end = trimmed.length;
-	while (end > 0 && SENTENCE_CLOSING_QUOTE.test(trimmed.charAt(end - 1))) end--;
-	return end > 0 && SENTENCE_TERMINAL.test(trimmed.charAt(end - 1));
+	return sentenceTerminal(trimmed) !== undefined;
 }
 
 // Returns the trailing fragment of a text that does not end a sentence, or
@@ -815,6 +842,38 @@ function tornTail(text: string): string | undefined {
 	const tail = trimmed.slice(end);
 	if (!tail || tail.length > HOLD_TAIL_MAX_CHARS) return undefined;
 	return tail;
+}
+
+// The first live delta after a step-completed left the sink open starts a
+// new generation: Grok Build finished that step's tool calls without
+// delivering them, and the fresh sentence otherwise glues onto the previous
+// generation's last one. A held fragment reopened at open arms the same
+// way, and the gap decides on the content: a torn mid-sentence tail stays
+// glued, a completed one separates, and a delta that opens with whitespace
+// brings its own.
+// Whether the junction then needs a space is a rendering fact, not a list
+// of marks: a character in the East Asian Wide and Fullwidth classes of
+// UAX #11 already renders with its own advance, so nothing is added after
+// it. Any other terminal is narrow and leaves no visible gap, so the space
+// supplies one.
+const SELF_SEPARATING = /[\u1100-\u115F\u2E80-\u303E\u3041-\u33FF\u3400-\u4DBF\u4E00-\u9FFF\uA000-\uA4CF\uA960-\uA97F\uAC00-\uD7A3\uF900-\uFAFF\uFE10-\uFE19\uFE30-\uFE6F\uFF00-\uFF60\uFFE0-\uFFE6]/u;
+
+function stepBoundaryGap(existing: string, delta: string): string {
+	if (existing.length === 0) return "";
+	if (/\s$/u.test(existing) || /^\s/u.test(delta)) return "";
+	const terminal = sentenceTerminal(existing);
+	if (terminal === undefined) return "";
+	return SELF_SEPARATING.test(terminal) ? "" : " ";
+}
+
+// The block a sink's OpenBlocks keeps for one kind, or the empty string
+// before it opened one. One message holds at most one block of each kind.
+function sinkBlock(current: Sink, kind: "text" | "thinking"): string {
+	for (const block of current.partial.content) {
+		if (block.type === "text" && kind === "text") return block.text;
+		if (block.type === "thinking" && kind === "thinking") return block.thinking;
+	}
+	return "";
 }
 
 // A fragment still held when a message ends without a same-run continuation —
@@ -966,16 +1025,32 @@ function openSink(turn: GrokBuildTurn): Sink {
 		sawText: false,
 		answerStreamed: false,
 		stepHasAnswer: false,
+		thinkingStreamed: false,
+		textGapArmed: false,
+		thinkingGapArmed: false,
 		turnEnded: false,
 		stepInterleaved: false,
 	};
 	sink = current;
+	// A held fragment reopens the message mid-thought: a tail torn
+	// mid-sentence continues glued (stepBoundaryGap returns no space for
+	// it), while a fragment completed while held ends sentence-final and
+	// the live text after it starts a new sentence. Arm both kinds and let
+	// the gap decide on the content.
+	const heldThinking = held.thinking.some((part) => part.length > 0);
 	flushHeldThinking(current.blocks);
+	if (heldThinking) current.thinkingGapArmed = true;
 	if (held.text) {
 		current.blocks.appendText(held.text);
 		current.sawText = true;
+		current.textGapArmed = true;
 		held.text = "";
 	}
+	// A boundary armed inside the held buffers is spent here: the flush
+	// above armed the sink's flags for the one junction that remains,
+	// between the held content and the next live delta.
+	held.textGapArmed = false;
+	held.thinkingGapArmed = false;
 	scheduleFlush();
 	return current;
 }
@@ -1047,7 +1122,6 @@ function applyUpdate(update: InteractionUpdate, turn: GrokBuildTurn): void {
 		stepOpen = true;
 		const current = sink;
 		if (current && !current.closed) {
-			current.stepHasAnswer = false;
 			// A repeated start is not a step boundary, so an armed interleave
 			// marker survives it and the resumed text still records its prefix.
 			if (!repeatedStart) current.stepInterleaved = false;
@@ -1058,13 +1132,30 @@ function applyUpdate(update: InteractionUpdate, turn: GrokBuildTurn): void {
 	if (update.type === "step-completed") {
 		stepOpen = false;
 		const current = sink;
-		if (!current || current.closed) return;
+		if (!current || current.closed) {
+			// A step completed while its message's deltas are held for a
+			// resumed turn, so the deltas that follow start a new generation
+			// and their junction inside the held buffers needs the same
+			// separator a live boundary gets. The gap decides on the content,
+			// so arming both kinds is safe.
+			if (live !== undefined) {
+				held.textGapArmed = true;
+				held.thinkingGapArmed = true;
+			}
+			return;
+		}
 		expectedToolCount = undefined;
 		rejectedIds.clear();
 		if (freshParks().length > 0) {
 			flushParks();
 			return;
 		}
+		// The step ended with the sink still open, so its calls never reached
+		// this executor and a later live delta starts a new generation. Arm the
+		// separator for each kind this sink already streamed live; a flush above
+		// closed the sink and the arming with it.
+		if (current.answerStreamed) current.textGapArmed = true;
+		if (current.thinkingStreamed) current.thinkingGapArmed = true;
 		// Grok Build sends step-completed only after the step's tool calls
 		// finish, so a call whose execute is still in flight holds it back.
 		// A completion alone never cuts: the server can name a call complete
@@ -1126,7 +1217,13 @@ function applyUpdate(update: InteractionUpdate, turn: GrokBuildTurn): void {
 		if (!current || current.closed) {
 			// After a dispose no sink ever opens again for these deltas, so
 			// holding them would spill a cancelled run into the next message.
-			if (live !== undefined) held.text += update.text;
+			if (live !== undefined) {
+				if (held.textGapArmed) {
+					held.text += stepBoundaryGap(held.text, update.text);
+					held.textGapArmed = false;
+				}
+				held.text += update.text;
+			}
 			return;
 		}
 		if (current.stepInterleaved) {
@@ -1135,7 +1232,11 @@ function applyUpdate(update: InteractionUpdate, turn: GrokBuildTurn): void {
 			// incident settles continuation versus restart at a glance.
 			void traceGrokBuildTurn("interleave-text", { prefix: turn.scrub(update.text.slice(0, 120)) });
 		}
-		current.blocks.appendText(update.text);
+		const textGap = current.textGapArmed
+			? stepBoundaryGap(sinkBlock(current, "text"), update.text)
+			: "";
+		current.textGapArmed = false;
+		current.blocks.appendText(textGap + update.text);
 		current.sawText = true;
 		current.answerStreamed = true;
 		current.stepHasAnswer = true;
@@ -1146,7 +1247,14 @@ function applyUpdate(update: InteractionUpdate, turn: GrokBuildTurn): void {
 		if (!update.text) return;
 		const current = sink;
 		if (!current || current.closed) {
-			if (live !== undefined) holdThinking(update.text);
+			if (live !== undefined) {
+				if (held.thinkingGapArmed) {
+					const gap = stepBoundaryGap(held.thinking.join(""), update.text);
+					held.thinkingGapArmed = false;
+					if (gap) holdThinking(gap);
+				}
+				holdThinking(update.text);
+			}
 			return;
 		}
 		// Thinking after Grok Build ended the turn is the backend rewriting
@@ -1182,7 +1290,12 @@ function applyUpdate(update: InteractionUpdate, turn: GrokBuildTurn): void {
 			current.stepInterleaved = true;
 			void traceGrokBuildTurn("interleave");
 		}
-		current.blocks.appendThinking(update.text);
+		const thinkingGap = current.thinkingGapArmed
+			? stepBoundaryGap(sinkBlock(current, "thinking"), update.text)
+			: "";
+		current.thinkingGapArmed = false;
+		current.blocks.appendThinking(thinkingGap + update.text);
+		current.thinkingStreamed = true;
 		return;
 	}
 	if (update.type === "thinking-completed") {

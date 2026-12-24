@@ -2498,7 +2498,7 @@ describe("streamGrokBuild", () => {
 		expect(message.stopReason).toBe("stop");
 		expect(message.content).toEqual([
 			{ type: "thinking", thinking: "plan thinking. more thinking." },
-			{ type: "text", text: "Here is the plan.The answer." },
+			{ type: "text", text: "Here is the plan. The answer." },
 		]);
 	});
 
@@ -2761,8 +2761,188 @@ describe("streamGrokBuild", () => {
 
 		expect(message.stopReason).toBe("stop");
 		expect(message.content).toEqual([
-			{ type: "text", text: "I will read the files first.The real answer." },
+			{ type: "text", text: "I will read the files first. The real answer." },
 			{ type: "thinking", thinking: "now the answer" },
+		]);
+	});
+
+	it("separates the generations a host-finished step boundary tears apart", async () => {
+		setGrokBuildToolSource(() => [{ name: "echo", description: "Echo a label" }]);
+		const send = vi.fn(async (_text: string, options: {
+			onDelta?: (event: { update: { type: string; text?: string; callCount?: number } }) => void;
+			local?: { customTools?: { echo?: { execute: (args: { label: string }, context: { toolCallId: string }) => Promise<unknown> } } };
+		}) => {
+			const execute = options.local?.customTools?.echo?.execute;
+			if (!execute) throw new Error("expected an echo custom tool");
+			// Two steps whose announced call Grok Build finishes itself: nothing
+			// parks, the sink stays open across the boundary, and each step
+			// streams its own thinking and answer generation.
+			for (const attempt of ["first", "second"]) {
+				options.onDelta?.({ update: { type: "step-started" } });
+				options.onDelta?.({ update: { type: "thinking-delta", text: `Plan of the ${attempt} attempt.` } });
+				options.onDelta?.({ update: { type: "text-delta", text: `The ${attempt} preamble.` } });
+				options.onDelta?.({ update: { type: "tool-requests-listed", callCount: 1 } });
+				options.onDelta?.({ update: { type: "step-completed" } });
+			}
+			options.onDelta?.({ update: { type: "step-started" } });
+			options.onDelta?.({ update: { type: "thinking-delta", text: "Plan of the third attempt." } });
+			options.onDelta?.({ update: { type: "text-delta", text: "The third preamble." } });
+			options.onDelta?.({ update: { type: "tool-requests-listed", callCount: 1 } });
+			const pending = execute({ label: "run" }, { toolCallId: "call-1" });
+			return {
+				wait: () => pending.then(
+					() => ({ status: "finished" as const, result: "" }),
+					() => ({ status: "cancelled" as const }),
+				),
+				cancel: async () => undefined,
+			};
+		});
+		finishedAgent(send);
+
+		const called = await streamGrokBuild(model, transcript([
+			{ role: "user", content: "explain it", timestamp: 1 },
+		]), { apiKey: "test-key" }).result();
+
+		expect(called.stopReason).toBe("toolUse");
+		expect(called.content).toEqual([
+			{ type: "thinking", thinking: "Plan of the first attempt. Plan of the second attempt. Plan of the third attempt." },
+			{ type: "text", text: "The first preamble. The second preamble. The third preamble." },
+			{ type: "toolCall", id: "call-1", name: "echo", arguments: { label: "run" } },
+		]);
+	});
+
+	it("keeps CJK generations glued after an ideographic terminal", async () => {
+		const send = vi.fn(async (_text: string, options: {
+			onDelta?: (event: { update: { type: string; text?: string } }) => void;
+		}) => {
+			options.onDelta?.({ update: { type: "step-started" } });
+			options.onDelta?.({ update: { type: "thinking-delta", text: "第一步完成。" } });
+			options.onDelta?.({ update: { type: "text-delta", text: "看起来是这样。" } });
+			options.onDelta?.({ update: { type: "step-completed" } });
+			options.onDelta?.({ update: { type: "step-started" } });
+			options.onDelta?.({ update: { type: "thinking-delta", text: "第二步开始。" } });
+			options.onDelta?.({ update: { type: "text-delta", text: "我会读文件。" } });
+			return {
+				wait: async () => ({ status: "finished" as const, result: "done" }),
+				cancel: async () => undefined,
+			};
+		});
+		finishedAgent(send);
+
+		const message = await streamGrokBuild(model, transcript([
+			{ role: "user", content: "explain it", timestamp: 1 },
+		]), { apiKey: "test-key" }).result();
+
+		expect(message.stopReason).toBe("stop");
+		expect(message.content).toEqual([
+			{ type: "thinking", thinking: "第一步完成。第二步开始。" },
+			{ type: "text", text: "看起来是这样。我会读文件。" },
+		]);
+	});
+
+	it("keeps a same-generation resume glued across a repeated step start", async () => {
+		const send = vi.fn(async (_text: string, options: {
+			onDelta?: (event: { update: { type: string; text?: string } }) => void;
+		}) => {
+			options.onDelta?.({ update: { type: "step-started" } });
+			options.onDelta?.({ update: { type: "text-delta", text: "It costs 3." } });
+			// The stream stalled and the SDK re-sent step-started inside the
+			// same open step; the same generation resumes mid-number.
+			options.onDelta?.({ update: { type: "step-started" } });
+			options.onDelta?.({ update: { type: "text-delta", text: "5 in total." } });
+			return {
+				wait: async () => ({ status: "finished" as const, result: "done" }),
+				cancel: async () => undefined,
+			};
+		});
+		finishedAgent(send);
+
+		const message = await streamGrokBuild(model, transcript([
+			{ role: "user", content: "price it", timestamp: 1 },
+		]), { apiKey: "test-key" }).result();
+
+		expect(message.stopReason).toBe("stop");
+		expect(message.content).toEqual([
+			{ type: "text", text: "It costs 3.5 in total." },
+		]);
+	});
+
+	it("keeps a mid-stream first step start glued", async () => {
+		const send = vi.fn(async (_text: string, options: {
+			onDelta?: (event: { update: { type: string; text?: string } }) => void;
+		}) => {
+			// Text streams before any step-started arrives, then the first
+			// step-started lands mid-generation.
+			options.onDelta?.({ update: { type: "text-delta", text: "The total is 3." } });
+			options.onDelta?.({ update: { type: "step-started" } });
+			options.onDelta?.({ update: { type: "text-delta", text: "5 exactly." } });
+			return {
+				wait: async () => ({ status: "finished" as const, result: "done" }),
+				cancel: async () => undefined,
+			};
+		});
+		finishedAgent(send);
+
+		const message = await streamGrokBuild(model, transcript([
+			{ role: "user", content: "price it", timestamp: 1 },
+		]), { apiKey: "test-key" }).result();
+
+		expect(message.stopReason).toBe("stop");
+		expect(message.content).toEqual([
+			{ type: "text", text: "The total is 3.5 exactly." },
+		]);
+	});
+
+	it("separates a new generation after a held fragment completed while held", async () => {
+		setGrokBuildToolSource(() => [{ name: "echo", description: "Echo a label" }]);
+		const send = vi.fn(async (_text: string, options: {
+			onDelta?: (event: { update: { type: string; text?: string; callCount?: number } }) => void;
+			local?: { customTools?: { echo?: { execute: (args: { label: string }, context: { toolCallId: string }) => Promise<unknown> } } };
+		}) => {
+			const execute = options.local?.customTools?.echo?.execute;
+			if (!execute) throw new Error("expected an echo custom tool");
+			options.onDelta?.({ update: { type: "step-started" } });
+			options.onDelta?.({ update: { type: "text-delta", text: "The pin is set. Next I collect" } });
+			options.onDelta?.({ update: { type: "tool-requests-listed", callCount: 1 } });
+			const pending = execute({ label: "run" }, { toolCallId: "call-1" });
+			// The flush tears "Next I collect" into the held buffer; this late
+			// delta completes the sentence while it is held.
+			await new Promise((resolve) => setTimeout(resolve, 150));
+			options.onDelta?.({ update: { type: "text-delta", text: " the first cause." } });
+			return {
+				wait: () => pending.then(() => {
+					// The SDK ends the tool-carrying model call, then the next
+					// model call starts and streams a new sentence.
+					options.onDelta?.({ update: { type: "step-completed" } });
+					options.onDelta?.({ update: { type: "step-started" } });
+					options.onDelta?.({ update: { type: "text-delta", text: "I'll inspect." } });
+					return { status: "finished" as const, result: "" };
+				}),
+				cancel: async () => undefined,
+			};
+		});
+		finishedAgent(send);
+
+		const called = await streamGrokBuild(model, transcript([
+			{ role: "user", content: "collect the causes", timestamp: 1 },
+		]), { apiKey: "test-key" }).result();
+		const continued = await streamGrokBuild(model, transcript([
+			{ role: "user", content: "collect the causes", timestamp: 1 },
+			{ ...called, stopReason: "toolUse", timestamp: 2 },
+			{
+				role: "toolResult",
+				toolCallId: "call-1",
+				toolName: "echo",
+				content: [{ type: "text", text: "log" }],
+				isError: false,
+				timestamp: 3,
+			},
+		]), { apiKey: "test-key" }).result();
+
+		expect(called.stopReason).toBe("toolUse");
+		expect(continued.stopReason).toBe("stop");
+		expect(continued.content).toEqual([
+			{ type: "text", text: "Next I collect the first cause. I'll inspect." },
 		]);
 	});
 
