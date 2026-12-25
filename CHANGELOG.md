@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Changed
+
+- A finished turn now closes before its bill is read. The provider used to hold the turn open between the run finishing and `getUsage` returning the billed cost, which kept Pi in "Working" for the 0.5-3s the billing roundtrip took after the reply was already on screen. The turn now pushes `done` as soon as the run finishes, and the bill lands afterwards as a `grok-build-bill` usage entry: the footer still converges to the billed cents, the entry persists across a session reload (a rewrite of the already-saved message would not), and it never enters the model context. The message itself keeps its catalog estimate, so the footer is the sum of message totals plus bill entries. A bill from an agent the session disposed or replaced is still dropped, and a turn that starts before the previous bill arrives is absorbed, because the correction reads the catalog counters at resolution time. A session that shuts down right after a turn, print mode exiting for example, waits for the reading still in flight, bounded at five seconds, so that turn's bill is recorded too.
+
 ### Fixed
 
 - Removed the tool-result clip and let Grok Build handle large results. The clip existed because the backend spilled results over 12KB onto an in-memory /tmp path the shell could not open, so the provider clipped to 11000 bytes and wrote its own host copy. The backend now keeps results up to 40000 bytes inline and spills larger ones to a real file under ~/.cursor/projects/<cwd>/agent-tools/ that the model can read back, so the provider no longer duplicates that threshold. The agent isolate runs on the real filesystem for this, with settings and file-based MCP discovery still disabled, verified live: project hooks and .cursor/mcp.json do not load. A model that reads a spilled file whole gets another spill, so results over the backend threshold still need chunked reads. The real filesystem also lets the backend add the workspace git status (branch and dirty state) to the model context, which the in-memory filesystem used to suppress; project hooks, .cursor/mcp.json servers, and .cursor/skills skills still do not load, all verified live.

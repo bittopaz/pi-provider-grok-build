@@ -23,18 +23,40 @@ import { setGrokBuildIsolateHost } from "../src/isolate/index.js";
 import { createInProcessIsolateHost } from "../src/isolate/inprocess.js";
 import { grokBuildModelFromListItem } from "../src/models.js";
 import { withMutedSdkOutput } from "../src/output.js";
-import { resetGrokBuildSession, setGrokBuildToolSource, streamGrokBuild } from "../src/provider.js";
+import {
+	resetGrokBuildSession,
+	setGrokBuildToolSource,
+	setGrokBuildUsageRecorder,
+	streamGrokBuild,
+} from "../src/provider.js";
+import type { GrokBuildUsageRecord } from "../src/session.js";
 import { appendEarlierGrokBuildCalls } from "../src/usage.js";
 
 setGrokBuildIsolateHost(createInProcessIsolateHost());
 
 describe("streamGrokBuild", () => {
+	let billRecords: GrokBuildUsageRecord[] = [];
+
 	beforeEach(async () => {
 		sdk.create.mockReset();
 		sdk.storeDirs.length = 0;
 		setGrokBuildToolSource(() => []);
+		billRecords = [];
+		setGrokBuildUsageRecorder((record) => {
+			billRecords.push(record);
+		});
 		await resetGrokBuildSession();
 	});
+
+	// A finished run closes the sink before it reads its bill, so a test that
+	// asserts the bill lets the deferred reconciliation run first.
+	async function flushBills() {
+		await new Promise((resolve) => setTimeout(resolve, 0));
+	}
+
+	function recordedTotal() {
+		return billRecords.reduce((sum, record) => sum + record.usage.cost.total, 0);
+	}
 
 	function finishedAgent(send: ReturnType<typeof vi.fn>) {
 		sdk.create.mockResolvedValue({
@@ -362,8 +384,12 @@ describe("streamGrokBuild", () => {
 		expect(message.usage.input).toBe(1300);
 		expect(message.usage.output).toBe(30);
 		expect(message.usage.cacheRead).toBe(900);
-		expect(message.usage.cost.total).toBe(0.5);
-		expect(message.usage.cost.totalFromProvider).toBe(true);
+		await flushBills();
+		expect(billRecords.length).toBe(1);
+		expect(message.usage.cost.total).toBe(0);
+		expect(billRecords.at(0)?.kind).toBe("grok-build-bill");
+		expect(billRecords.at(0)?.usage.cost.total).toBe(0.5);
+		expect(billRecords.at(0)?.usage.cost.totalFromProvider).toBe(true);
 	});
 
 	it("estimates catalog cost when Grok Build billing is unavailable", async () => {
@@ -981,14 +1007,17 @@ describe("streamGrokBuild", () => {
 			{ apiKey: "test-key" },
 		).result();
 
-		const session = step.usage.cost.total + reply.usage.cost.total + again.usage.cost.total;
+		await flushBills();
+		const session =
+			step.usage.cost.total + reply.usage.cost.total + again.usage.cost.total + recordedTotal();
 		expect(session, "session footer").toBeCloseTo(1.5, 8);
 		expect(step.usage.input).toBe(1_000_000);
 		expect(step.usage.totalTokens).toBe(1_000_000);
 		expect(reply.usage.input).toBe(10);
 		expect(reply.usage.output).toBe(1);
 		expect(reply.usage.totalTokens).toBe(11);
-		expect(again.usage.cost.totalFromProvider).toBe(true);
+		expect(billRecords.length).toBe(1);
+		expect(billRecords.at(0)?.usage.cost.totalFromProvider).toBe(true);
 	});
 
 	it("prices cache tokens that are not inside the input count", async () => {
@@ -1122,7 +1151,8 @@ describe("streamGrokBuild", () => {
 				timestamp: turns.length + 1,
 			});
 		}
-		const session = totals.reduce((sum, value) => sum + value, 0);
+		await flushBills();
+		const session = totals.reduce((sum, value) => sum + value, 0) + recordedTotal();
 		expect(session, "session footer").toBeCloseTo(1.8, 8);
 	});
 
@@ -1188,7 +1218,6 @@ describe("streamGrokBuild", () => {
 			const message = await streamGrokBuild(grok47, transcript(turns), {
 				apiKey: "test-key",
 			}).result();
-			expect(message.usage.cost.totalFromProvider).toBe(true);
 			totals.push(message.usage.cost.total);
 			turns.push({
 				role: "assistant",
@@ -1201,8 +1230,13 @@ describe("streamGrokBuild", () => {
 				timestamp: turns.length + 1,
 			});
 		}
+		await flushBills();
+		expect(billRecords.length).toBe(2);
+		for (const bill of billRecords) {
+			expect(bill.usage.cost.totalFromProvider).toBe(true);
+		}
 		expect(
-			totals.reduce((sum, value) => sum + value, 0),
+			totals.reduce((sum, value) => sum + value, 0) + recordedTotal(),
 			"session footer",
 		).toBeCloseTo(0, 8);
 	});
@@ -1281,8 +1315,12 @@ describe("streamGrokBuild", () => {
 			]),
 			{ apiKey: "test-key" },
 		).result();
-		expect(second.usage.cost.total, "next agent's bill").toBeCloseTo(0.2, 8);
-		expect(first.usage.cost.total + second.usage.cost.total, "session footer").toBeCloseTo(3.2, 8);
+		await flushBills();
+		expect(second.usage.cost.total + recordedTotal(), "next agent's bill").toBeCloseTo(0.2, 8);
+		expect(
+			first.usage.cost.total + second.usage.cost.total + recordedTotal(),
+			"session footer",
+		).toBeCloseTo(3.2, 8);
 	});
 
 	it("cancels an agent replacement's stranded catalog when the next raw cost is zero", async () => {
@@ -1359,14 +1397,18 @@ describe("streamGrokBuild", () => {
 			]),
 			{ apiKey: "test-key" },
 		).result();
-		expect(second.usage.cost.totalFromProvider).toBe(true);
-		expect(first.usage.cost.total + second.usage.cost.total, "session footer").toBeCloseTo(0, 8);
+		await flushBills();
+		expect(billRecords.at(0)?.usage.cost.totalFromProvider).toBe(true);
+		expect(
+			first.usage.cost.total + second.usage.cost.total + recordedTotal(),
+			"session footer",
+		).toBeCloseTo(0, 8);
 	});
 
-	it("keeps an aborted step's catalog estimate when the next bill arrives", async () => {
+	it("drops a disposed agent's late bill and keeps its catalog estimate", async () => {
+		const grokB = { ...grok47, id: "grok-4.6" };
 		let sent = 0;
 		let billed = 0;
-		let getUsageStarted = false;
 		let releaseFirstBill: (value: unknown) => void = () => undefined;
 		sdk.create.mockResolvedValue({
 			send: vi.fn(
@@ -1398,7 +1440,6 @@ describe("streamGrokBuild", () => {
 			getUsage: async () => {
 				billed += 1;
 				if (billed === 1) {
-					getUsageStarted = true;
 					return new Promise((resolve) => {
 						releaseFirstBill = resolve;
 					});
@@ -1418,32 +1459,16 @@ describe("streamGrokBuild", () => {
 			[Symbol.asyncDispose]: async () => undefined,
 		});
 
-		const controller = new AbortController();
-		const firstResult = streamGrokBuild(
+		const first = await streamGrokBuild(
 			grok47,
 			transcript([{ role: "user", content: "ping", timestamp: 1 }]),
-			{ apiKey: "test-key", signal: controller.signal },
+			{ apiKey: "test-key" },
 		).result();
-		while (!getUsageStarted) await new Promise((resolve) => setTimeout(resolve, 5));
-		controller.abort();
-		const first = await firstResult;
-		expect(first.stopReason).toBe("aborted");
-		expect(first.usage.cost.total, "aborted step keeps its catalog estimate").toBeCloseTo(3, 8);
-		releaseFirstBill({
-			usage: {
-				inputTokens: 0,
-				outputTokens: 0,
-				cacheReadTokens: 0,
-				cacheWriteTokens: 0,
-				totalTokens: 0,
-			},
-			cost: { rawCostCents: 20, chargedCents: 0 },
-			runs: [],
-		});
-		await new Promise((resolve) => setTimeout(resolve, 20));
+		expect(first.stopReason).toBe("stop");
+		expect(first.usage.cost.total, "first agent's catalog estimate").toBeCloseTo(3, 8);
 
 		const second = await streamGrokBuild(
-			grok47,
+			grokB,
 			transcript([
 				{ role: "user", content: "ping", timestamp: 1 },
 				{
@@ -1453,13 +1478,95 @@ describe("streamGrokBuild", () => {
 					provider: "grok-build",
 					model: grok47.id,
 					usage: first.usage,
-					stopReason: "aborted",
+					stopReason: "stop",
 					timestamp: 2,
 				},
 				{ role: "user", content: "two", timestamp: 3 },
 			]),
 			{ apiKey: "test-key" },
 		).result();
-		expect(first.usage.cost.total + second.usage.cost.total, "session footer").toBeCloseTo(0.25, 8);
+		await flushBills();
+		expect(billRecords.length, "the replaced agent's bill is still pending").toBe(1);
+		releaseFirstBill({
+			usage: {
+				inputTokens: 0,
+				outputTokens: 0,
+				cacheReadTokens: 0,
+				cacheWriteTokens: 0,
+				totalTokens: 0,
+			},
+			cost: { rawCostCents: 200, chargedCents: 0 },
+			runs: [],
+		});
+		await new Promise((resolve) => setTimeout(resolve, 20));
+		expect(billRecords.length, "the disposed agent's late bill is dropped").toBe(1);
+		expect(
+			first.usage.cost.total + second.usage.cost.total + recordedTotal(),
+			"session footer",
+		).toBeCloseTo(3.25, 8);
+	});
+
+	it("waits for an in-flight bill when the session shuts down", async () => {
+		let releaseBill: (value: unknown) => void = () => undefined;
+		sdk.create.mockResolvedValue({
+			send: vi.fn(
+				async (
+					_text: string,
+					options: {
+						onDelta: (args: {
+							update:
+								| { type: "text-delta"; text: string }
+								| {
+										type: "model-call-completed";
+										modelCallId: string;
+										usage: CallUsage;
+								  };
+						}) => void;
+					},
+				) => {
+					options.onDelta({
+						update: {
+							type: "model-call-completed",
+							modelCallId: "call-1",
+							usage: callUsage(10, 0),
+						},
+					});
+					options.onDelta({ update: { type: "text-delta", text: "done" } });
+					return {
+						wait: async () => ({ status: "finished" as const, result: "done" }),
+						cancel: async () => undefined,
+					};
+				},
+			),
+			getUsage: async () => {
+				await new Promise((resolve) => {
+					releaseBill = resolve;
+				});
+				return {
+					usage: {
+						inputTokens: 0,
+						outputTokens: 0,
+						cacheReadTokens: 0,
+						cacheWriteTokens: 0,
+						totalTokens: 0,
+					},
+					cost: { rawCostCents: 40, chargedCents: 0 },
+					runs: [],
+				};
+			},
+			[Symbol.asyncDispose]: async () => undefined,
+		});
+
+		const message = await streamGrokBuild(
+			grok47,
+			transcript([{ role: "user", content: "ping", timestamp: 1 }]),
+			{ apiKey: "test-key" },
+		).result();
+		expect(message.stopReason).toBe("stop");
+		const shutdown = resetGrokBuildSession();
+		releaseBill(undefined);
+		await shutdown;
+		expect(billRecords.length, "the shutdown recorded the in-flight bill").toBe(1);
+		expect(billRecords.at(0)?.usage.cost.total).toBeCloseTo(0.39997, 8);
 	});
 });

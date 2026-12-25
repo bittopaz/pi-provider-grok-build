@@ -17,7 +17,13 @@ vi.mock("@cursor/sdk", () => ({
 	},
 }));
 
-import { resetGrokBuildSession, setGrokBuildToolSource, streamGrokBuild } from "../../../src/provider.js";
+import {
+	resetGrokBuildSession,
+	setGrokBuildToolSource,
+	setGrokBuildUsageRecorder,
+	streamGrokBuild,
+} from "../../../src/provider.js";
+import type { GrokBuildUsageRecord } from "../../../src/session.js";
 
 const grok = {
 	...model,
@@ -112,11 +118,27 @@ async function pingThenNotes() {
 }
 
 describe("streamGrokBuild turn cost", () => {
+	let billRecords: GrokBuildUsageRecord[] = [];
+
 	beforeEach(async () => {
 		sdk.create.mockReset();
 		setGrokBuildToolSource(() => []);
+		billRecords = [];
+		setGrokBuildUsageRecorder((record) => {
+			billRecords.push(record);
+		});
 		await resetGrokBuildSession();
 	});
+
+	// A finished run closes the sink before it reads its bill, so a test that
+	// asserts the bill lets the deferred reconciliation run first.
+	async function flushBills() {
+		await new Promise((resolve) => setTimeout(resolve, 0));
+	}
+
+	function recordedTotal() {
+		return billRecords.reduce((sum, record) => sum + record.usage.cost.total, 0);
+	}
 
 	it("prices cache tokens that are not inside the input count", async () => {
 		installBills(["unavailable"], (_sent, onDelta) => finishedRun(onDelta, callUsage(0, 2, { cacheRead: 5, cacheWrite: 5 })));
@@ -202,7 +224,9 @@ describe("streamGrokBuild turn cost", () => {
 			},
 			{ role: "user", content: "1", timestamp: 5 },
 		]), { apiKey: "test-key" }).result();
-		const session = step.usage.cost.total + reply.usage.cost.total + again.usage.cost.total;
+		await flushBills();
+		const session =
+			step.usage.cost.total + reply.usage.cost.total + again.usage.cost.total + recordedTotal();
 		expect(session, "session footer").toBeCloseTo(1.5, 8);
 	});
 
@@ -235,7 +259,11 @@ describe("streamGrokBuild turn cost", () => {
 				timestamp: turns.length + 1,
 			});
 		}
-		expect(totals.reduce((sum, value) => sum + value, 0), "session footer").toBeCloseTo(1.8, 8);
+		await flushBills();
+		expect(
+			totals.reduce((sum, value) => sum + value, 0) + recordedTotal(),
+			"session footer",
+		).toBeCloseTo(1.8, 8);
 	});
 
 	it("replaces the catalog estimate when the provider cost is zero", async () => {
@@ -266,7 +294,11 @@ describe("streamGrokBuild turn cost", () => {
 				timestamp: turns.length + 1,
 			});
 		}
-		expect(totals.reduce((sum, value) => sum + value, 0), "session footer").toBeCloseTo(0, 8);
+		await flushBills();
+		expect(
+			totals.reduce((sum, value) => sum + value, 0) + recordedTotal(),
+			"session footer",
+		).toBeCloseTo(0, 8);
 	});
 
 	it("cancels the catalog an agent replacement strands when the next raw cost is zero", async () => {
@@ -290,7 +322,11 @@ describe("streamGrokBuild turn cost", () => {
 			},
 			{ role: "user", content: "two", timestamp: 3 },
 		]), { apiKey: "test-key" }).result();
-		expect(second.usage.cost.totalFromProvider).toBe(true);
-		expect(first.usage.cost.total + second.usage.cost.total, "session footer").toBeCloseTo(0, 8);
+		await flushBills();
+		expect(billRecords.at(0)?.usage.cost.totalFromProvider).toBe(true);
+		expect(
+			first.usage.cost.total + second.usage.cost.total + recordedTotal(),
+			"session footer",
+		).toBeCloseTo(0, 8);
 	});
 });

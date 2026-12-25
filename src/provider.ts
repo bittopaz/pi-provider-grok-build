@@ -16,12 +16,18 @@ import {
 	runGrokBuildTurn,
 	setGrokBuildSessionId,
 	setGrokBuildToolSource,
+	setGrokBuildUsageRecorder,
 } from "./session.js";
 import { runGrokBuildSideStream } from "./side-stream.js";
 
 const MISSING_KEY = "Grok Build needs an API key from GROK_BUILD_API_KEY or /login.";
 
-export { resetGrokBuildSession, setGrokBuildSessionId, setGrokBuildToolSource };
+export {
+	resetGrokBuildSession,
+	setGrokBuildSessionId,
+	setGrokBuildToolSource,
+	setGrokBuildUsageRecorder,
+};
 
 function emptyUsage(): Usage {
 	return {

@@ -249,6 +249,26 @@ export function setGrokBuildToolSource(source: () => GrokBuildToolSpec[]): void 
 	toolSource = source;
 }
 
+// A usage record pi's session totals and footer count, which never enters the
+// LLM context. The extension wires pi.appendUsage here so a bill that lands
+// after the sink closed still reaches the footer and survives a session
+// reload, which a rewrite of the already-persisted message would not.
+export type GrokBuildUsageRecord = {
+	kind: string;
+	provider: string;
+	model: string;
+	usage: Usage;
+	note?: string;
+};
+
+let recordGrokBuildUsage: ((record: GrokBuildUsageRecord) => void) | undefined;
+
+export function setGrokBuildUsageRecorder(
+	recorder: ((record: GrokBuildUsageRecord) => void) | undefined,
+): void {
+	recordGrokBuildUsage = recorder;
+}
+
 // The extension's session id, learned at session_start. Pi's agent loop names the
 // session on every session turn. A stream that names a different id, or none at
 // all once the id is known, runs outside the session.
@@ -263,6 +283,19 @@ export function grokBuildStreamIsSide(options: SimpleStreamOptions | undefined):
 }
 
 export async function resetGrokBuildSession(): Promise<void> {
+	// A process that exits or reloads right after a turn still records that
+	// turn's bill: the shutdown waits for the readings already in flight,
+	// bounded, so a stuck one cannot hang the exit.
+	if (pendingBills.size > 0) {
+		await new Promise<void>((resolve) => {
+			const cap = setTimeout(resolve, 5000);
+			cap.unref();
+			void Promise.allSettled([...pendingBills]).then(() => {
+				clearTimeout(cap);
+				resolve();
+			});
+		});
+	}
 	rejectParks("Grok Build agent was replaced.");
 	catalogDollarsEmitted = 0;
 	catalogDollarsUnbilled = 0;
@@ -1539,26 +1572,7 @@ function startDrive(run: GrokBuildIsolateRun, token: number, turn: GrokBuildTurn
 				flushParks();
 				return;
 			}
-			const catalogOnMessage = settleCalls(current.partial.usage, usageModel);
-			const billed = await (live?.agent.getUsage() ?? Promise.resolve(undefined)).catch(
-				() => undefined,
-			);
-			if (token !== driveToken || current.closed) {
-				if (!current.closed) catalogDollarsEmitted -= catalogOnMessage;
-				return;
-			}
-			const rawCents = billed?.cost?.rawCostCents;
-			const zeroRaw = rawCents === 0 && rawCentsApplied === 0;
-			if (billed?.cost && rawCents !== undefined && (rawCents > rawCentsApplied || zeroRaw)) {
-				const deltaDollars = (rawCents - rawCentsApplied) / 100;
-				rawCentsApplied = rawCents;
-				const priorCatalog =
-					catalogDollarsEmitted - catalogOnMessage + (zeroRaw ? catalogDollarsUnbilled : 0);
-				current.partial.usage.cost.total = deltaDollars - priorCatalog;
-				current.partial.usage.cost.totalFromProvider = true;
-				catalogDollarsEmitted = 0;
-				if (zeroRaw) catalogDollarsUnbilled = 0;
-			}
+			settleCalls(current.partial.usage, usageModel);
 			if (!current.sawText && result.result) {
 				current.blocks.appendText(result.result);
 				current.sawText = true;
@@ -1571,6 +1585,8 @@ function startDrive(run: GrokBuildIsolateRun, token: number, turn: GrokBuildTurn
 			unwatch?.();
 			unwatch = undefined;
 			current.stream.push({ type: "done", reason: "stop", message: current.partial });
+			const agent = live;
+			if (agent) void reconcileGrokBuildBill(agent, current.partial);
 		} catch (error) {
 			if (token !== driveToken) return;
 			const current = sink;
@@ -1578,6 +1594,73 @@ function startDrive(run: GrokBuildIsolateRun, token: number, turn: GrokBuildTurn
 			await dispose();
 		}
 	})();
+}
+
+// Bills read after the sink closed, so a shutdown that follows a finished
+// turn can wait for the reading still in flight. The set holds the
+// reconciliation promises; the shutdown path drains it, bounded, before it
+// disposes the agent, because the dispose drops whatever bill is left.
+const pendingBills = new Set<Promise<void>>();
+
+function reconcileGrokBuildBill(agent: Live, message: AssistantMessage): void {
+	const bill = readGrokBuildBill(agent, message);
+	pendingBills.add(bill);
+	bill.then(
+		() => pendingBills.delete(bill),
+		() => pendingBills.delete(bill),
+	);
+}
+
+// The bill for a finished run lands after the sink closed and Pi already
+// showed the message with its catalog estimate, so the footer moves to the
+// billed cents without reopening the turn. The footer's memory of this
+// provider is rawCentsApplied in bills plus catalogDollarsEmitted in
+// estimates (plus catalogDollarsUnbilled stranded by earlier agents), so the
+// record carries the billed delta minus exactly that; reading the counters at
+// resolution time keeps a turn that started meanwhile correct, because its
+// catalog cents are part of the sum this bill replaces. A bill from an agent
+// the session disposed or replaced is dropped, as before: dispose already
+// stranded that agent's catalog dollars, and the next agent's getUsage counts
+// from its own zero.
+async function readGrokBuildBill(agent: Live, message: AssistantMessage): Promise<void> {
+	const billed = await agent.agent.getUsage().catch(() => undefined);
+	if (live !== agent) return;
+	const rawCents = billed?.cost?.rawCostCents;
+	const zeroRaw = rawCents === 0 && rawCentsApplied === 0;
+	if (!billed?.cost || rawCents === undefined || !(rawCents > rawCentsApplied || zeroRaw)) return;
+	const deltaDollars = (rawCents - rawCentsApplied) / 100;
+	const priorCatalog = catalogDollarsEmitted + (zeroRaw ? catalogDollarsUnbilled : 0);
+	const correction = deltaDollars - priorCatalog;
+	try {
+		recordGrokBuildUsage?.({
+			kind: "grok-build-bill",
+			provider: message.provider,
+			model: message.model,
+			usage: {
+				input: 0,
+				output: 0,
+				cacheRead: 0,
+				cacheWrite: 0,
+				totalTokens: 0,
+				cost: {
+					input: 0,
+					output: 0,
+					cacheRead: 0,
+					cacheWrite: 0,
+					total: correction,
+					totalFromProvider: true,
+				},
+			},
+		});
+	} catch {
+		// A session that cannot record the bill keeps the catalog estimate, and
+		// the counters stand still so the next bill retries the whole delta.
+		return;
+	}
+	rawCentsApplied = rawCents;
+	catalogDollarsEmitted = 0;
+	if (zeroRaw) catalogDollarsUnbilled = 0;
+	void traceGrokBuildTurn("bill", { cents: rawCents });
 }
 
 async function createLive(

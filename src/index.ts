@@ -11,6 +11,7 @@ import {
 	resetGrokBuildSession,
 	setGrokBuildSessionId,
 	setGrokBuildToolSource,
+	setGrokBuildUsageRecorder,
 	streamGrokBuild,
 } from "./provider.js";
 import type { GrokBuildToolSpec } from "./session.js";
@@ -120,12 +121,13 @@ export function grokBuildToolSpecs(
 export default function (pi: ExtensionAPI) {
 	setGrokBuildToolSource(() => grokBuildToolSpecs(pi.getAllTools(), pi.getActiveTools()));
 	setGrokBuildIsolateAgentDir(getAgentDir);
+	setGrokBuildUsageRecorder((record) => {
+		pi.appendUsage(record);
+	});
 	pi.on("session_start", (_event, ctx) => {
 		setGrokBuildSessionId(ctx.sessionManager.getSessionId());
 	});
-	pi.on("session_shutdown", () => {
-		void resetGrokBuildSession();
-	});
+	pi.on("session_shutdown", () => resetGrokBuildSession());
 	pi.on("message_end", (event) => {
 		if (event.message.role !== "assistant") return;
 		appendEarlierGrokBuildCalls(event.message, (kind, provider, model, usage) => {
