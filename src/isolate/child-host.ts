@@ -8,6 +8,7 @@ import { fileURLToPath } from "node:url";
 import { inspect } from "node:util";
 import type { InteractionUpdate, RunResult } from "@cursor/sdk";
 import { readCachedGrokBuildModels } from "../model-cache.js";
+import { ensureGrokBuildAutoListItem } from "../models.js";
 import { errorText, scrubGrokBuildText } from "../output.js";
 import { GROK_BUILD_TEMP_PREFIX, grokBuildTempDir } from "../temp-paths.js";
 import {
@@ -107,7 +108,10 @@ function childEnvironment(catalogJson: string | undefined): NodeJS.ProcessEnv {
 function savedCatalogJson(apiKey: string, agentDir: string | undefined): string | undefined {
 	if (agentDir === undefined) return undefined;
 	const cached = readCachedGrokBuildModels(apiKey, agentDir);
-	return cached !== undefined ? JSON.stringify(cached) : undefined;
+	// The catalog the child validates against must accept the auto-smart
+	// selections the provider offers, even when the saved list still names
+	// Auto as the bare default entry.
+	return cached !== undefined ? JSON.stringify(ensureGrokBuildAutoListItem(cached)) : undefined;
 }
 
 function bindChild(

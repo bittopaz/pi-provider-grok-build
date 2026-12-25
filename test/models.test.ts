@@ -14,9 +14,11 @@ vi.mock("@cursor/sdk", () => ({
 
 import { writeCachedGrokBuildModels } from "../src/model-cache.js";
 import {
+	ensureGrokBuildAutoListItem,
 	FALLBACK_CURSOR_MODEL_ID,
 	grokBuildModelFromListItem,
 	grokBuildModelSelection,
+	grokBuildModelsFromListItem,
 	loadGrokBuildModels,
 	rememberedGrokBuildModels,
 } from "../src/models.js";
@@ -183,9 +185,11 @@ describe("loadGrokBuildModels", () => {
 			},
 		];
 		const expected = [
+			["auto-smart-cost", "200K", "no"],
+			["auto-smart-balance", "200K", "no"],
+			["auto-smart-intelligence", "200K", "no"],
 			["composer-2.5", "200K", "no"],
 			["deepseek-v41-flash-1017", "1.0M", "yes"],
-			["default", "200K", "no"],
 			["glm-5.2", "200K", "yes"],
 			["glm-5p3", "1M", "yes"],
 			["glm-5p3-flash", "1M", "yes"],
@@ -195,8 +199,10 @@ describe("loadGrokBuildModels", () => {
 			["kimi-k2.7-code", "262.1K", "no"],
 			["kimi-k3", "1.0M", "yes"],
 		] as const;
-		const rows = catalog.map((item) => {
-			const model = grokBuildModelFromListItem(item);
+		const listed = ensureGrokBuildAutoListItem(catalog).flatMap((item) =>
+			grokBuildModelsFromListItem(item),
+		);
+		const rows = listed.map((model) => {
 			if (model.type === "image" || model.type === "classifier")
 				throw new Error("expected a chat model");
 			return [
@@ -460,5 +466,132 @@ describe("loadGrokBuildModels", () => {
 		sdk.list.mockRejectedValue(new Error("offline"));
 		const models = await loadGrokBuildModels("test-key", dir);
 		expect(models.map((item) => item.id)).toEqual(["glm-5p3", "grok-4.7"]);
+	});
+
+	it("replaces the catalog's default entry with one Auto model per mode", async () => {
+		sdk.list.mockResolvedValue([
+			{ id: "grok-4.6", displayName: "Grok 4.6" },
+			{ id: "default", displayName: "Auto" },
+		]);
+		const models = await loadGrokBuildModels("test-key");
+		expect(models.map((model) => [model.id, model.name])).toEqual([
+			["auto-smart-cost", "Auto (Cost)"],
+			["auto-smart-balance", "Auto (Balance)"],
+			["auto-smart-intelligence", "Auto (Intelligence)"],
+			["grok-4.6", "Grok 4.6"],
+		]);
+	});
+
+	it("keeps a catalog-listed auto-smart entry and restricts it to its listed modes", () => {
+		const listed = {
+			id: "auto-smart",
+			displayName: "Auto",
+			parameters: [parameter("optimize_for", ["cost", "intelligence"])],
+		};
+		const models = ensureGrokBuildAutoListItem([
+			{ id: "default", displayName: "Auto" },
+			listed,
+		]).flatMap((item) => grokBuildModelsFromListItem(item));
+		expect(models.map((model) => [model.id, model.name])).toEqual([
+			["auto-smart-cost", "Auto (Cost)"],
+			["auto-smart-intelligence", "Auto (Intelligence)"],
+		]);
+	});
+
+	it("expands an auto-smart entry without optimize_for to every mode", () => {
+		const models = grokBuildModelsFromListItem({ id: "auto-smart", displayName: "Auto" });
+		expect(models.map((model) => model.id)).toEqual([
+			"auto-smart-cost",
+			"auto-smart-balance",
+			"auto-smart-intelligence",
+		]);
+	});
+
+	it("injects no Auto when the catalog lists neither default nor auto-smart", () => {
+		const catalog = [{ id: "grok-4.6", displayName: "Grok 4.6" }];
+		const items = ensureGrokBuildAutoListItem(catalog);
+		expect(items).toEqual(catalog);
+		expect(
+			items.flatMap((item) => grokBuildModelsFromListItem(item)).map((model) => model.id),
+		).toEqual(["grok-4.6"]);
+	});
+
+	it("sends optimize_for at every thinking level on every Auto model", () => {
+		const models = grokBuildModelsFromListItem({
+			id: "auto-smart",
+			displayName: "Auto",
+			parameters: [parameter("optimize_for", ["cost", "balanced", "intelligence"])],
+		});
+		const wireValue: Record<string, string> = {
+			"auto-smart-cost": "cost",
+			"auto-smart-balance": "balanced",
+			"auto-smart-intelligence": "intelligence",
+		};
+		for (const model of models) {
+			const value = wireValue[model.id];
+			if (!value) throw new Error(`unexpected Auto model id ${model.id}`);
+			for (const level of ["off", "minimal", "low", "medium", "high", "xhigh", "max", undefined]) {
+				expect(grokBuildModelSelection(model, level)).toEqual({
+					id: "auto-smart",
+					params: [{ id: "optimize_for", value }],
+				});
+			}
+		}
+	});
+
+	it("maps a bare auto-smart id to the Router contract before any catalog load", () => {
+		for (const [id, value] of [
+			["auto-smart-cost", "cost"],
+			["auto-smart-balance", "balanced"],
+			["auto-smart-intelligence", "intelligence"],
+		] as const) {
+			for (const level of ["off", "low", "high", undefined]) {
+				expect(grokBuildModelSelection({ id }, level)).toEqual({
+					id: "auto-smart",
+					params: [{ id: "optimize_for", value }],
+				});
+			}
+		}
+		expect(grokBuildModelSelection({ id: "auto-smart-bogus" }, undefined)).toEqual({
+			id: "auto-smart-bogus",
+		});
+		// The SDK's wire spelling is not a Pi id.
+		expect(grokBuildModelSelection({ id: "auto-smart-balanced" }, undefined)).toEqual({
+			id: "auto-smart-balanced",
+		});
+		expect(grokBuildModelSelection({ id: "auto-smart" }, undefined)).toEqual({
+			id: "auto-smart",
+		});
+		expect(grokBuildModelSelection({ id: "grok-4.7" }, undefined)).toEqual({ id: "grok-4.7" });
+	});
+
+	it("expands the remembered catalog's default entry", () => {
+		const dir = tempDir();
+		writeCachedGrokBuildModels(
+			"test-key",
+			[
+				{ id: "default", displayName: "Auto" },
+				{ id: "grok-4.7", displayName: "Grok 4.7" },
+			],
+			dir,
+		);
+		expect(rememberedGrokBuildModels("test-key", dir).map((model) => model.id)).toEqual([
+			"auto-smart-cost",
+			"auto-smart-balance",
+			"auto-smart-intelligence",
+			"grok-4.7",
+		]);
+	});
+
+	it("expands the saved catalog's default entry when a later list fails", async () => {
+		const dir = tempDir();
+		writeCachedGrokBuildModels("test-key", [{ id: "default", displayName: "Auto" }], dir);
+		sdk.list.mockRejectedValue(new Error("offline"));
+		const models = await loadGrokBuildModels("test-key", dir);
+		expect(models.map((model) => model.id)).toEqual([
+			"auto-smart-cost",
+			"auto-smart-balance",
+			"auto-smart-intelligence",
+		]);
 	});
 });

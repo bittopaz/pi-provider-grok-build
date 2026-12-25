@@ -10,6 +10,11 @@
 ### Added
 
 - Added turn-trace events for that shape. An `interleave` line marks a step whose answer text was followed by thinking with no tool set announced, and `interleave-text` records a scrubbed prefix of the text that follows, so the next occurrence shows at a glance whether the generation continued or restarted.
+- Added Grok Build's Auto selection as three models: `auto-smart-cost` (Auto (Cost)), `auto-smart-balance` (Auto (Balance)), and `auto-smart-intelligence` (Auto (Intelligence)). Each entry fixes its effort mode and sends it as the Router contract's `optimize_for` parameter on every request, because Pi's own `/thinking` level names cannot carry the modes. The Balance entry's id spells the product label (`auto-smart-balance`); the value on the wire stays `balanced`. Turns bill at the routed model's list price; the backend reports each turn's total cost and the provider passes it through, while the per-million rate fields stay $0 because the routed model is unknown when the list is priced. A pinned `grok-build/auto-smart-<mode>` also works before the first catalog load, when Pi resolves it to a bare custom model: the provider maps its own id to the Router contract, so the fresh-install run of the documented command succeeds.
+
+### Changed
+
+- Breaking: the catalog's `default` entry is no longer offered as a model. The three Auto entries replace it, and the isolate's injected validation catalog now lists `auto-smart` with an `optimize_for` parameter, so Agent.create accepts the Auto selections offline.
 
 ## [0.1.5] - 2026-12-21
 

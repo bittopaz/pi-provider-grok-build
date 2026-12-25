@@ -15,6 +15,24 @@ const THINKING_PARAMETER_KEY = "grokBuildThinkingParameter";
 const CONTEXT_PARAMETER_KEY = "grokBuildContextParameter";
 const CONTEXT_VALUE_KEY = "grokBuildContextValue";
 const FAST_PARAMETER_KEY = "grokBuildFastParameter";
+// The Router contract for Auto: model id auto-smart with an optimize_for
+// parameter (cost, balanced, intelligence). The catalog lists Auto as id
+// default with no parameters, so the provider synthesizes the auto-smart
+// entry and offers each mode as its own Pi model.
+const AUTO_SMART_CURSOR_MODEL_ID = "auto-smart";
+const OPTIMIZE_FOR_PARAMETER_ID = "optimize_for";
+const AUTO_SMART_SELECTION_ID_KEY = "grokBuildAutoSmartSelectionId";
+const OPTIMIZE_FOR_VALUE_KEY = "grokBuildOptimizeForValue";
+// The Pi model id spells the product label (balance); the wire value keeps
+// the SDK's spelling (balanced).
+const AUTO_MODES: readonly { id: string; value: string; label: string }[] = [
+	{ id: "cost", value: "cost", label: "Cost" },
+	{ id: "balance", value: "balanced", label: "Balance" },
+	{ id: "intelligence", value: "intelligence", label: "Intelligence" },
+];
+// The routing pool's floor: the smallest context window a route can have,
+// which the classic Auto entry also published.
+const AUTO_CONTEXT_WINDOW = 200_000;
 const PI_THINKING_LEVELS = ["off", "minimal", "low", "medium", "high", "xhigh", "max"] as const;
 type PiThinkingLevel = (typeof PI_THINKING_LEVELS)[number];
 
@@ -41,9 +59,11 @@ const CATALOG_COST: Readonly<Record<string, typeof ZERO_COST>> = {
 };
 
 const CONTEXT_WINDOWS: Readonly<Record<string, number>> = {
+	"auto-smart-balance": AUTO_CONTEXT_WINDOW,
+	"auto-smart-cost": AUTO_CONTEXT_WINDOW,
+	"auto-smart-intelligence": AUTO_CONTEXT_WINDOW,
 	"composer-2.5": 200_000,
 	"deepseek-v41-flash-1017": 1_048_576,
-	default: 200_000,
 	"glm-5.2": 200_000,
 	"glm-5p3": 1_000_000,
 	"glm-5p3-flash": 1_000_000,
@@ -175,6 +195,52 @@ export function grokBuildModelFromListItem(item: ModelListItem): ProviderModelCo
 	return { ...base, samplingParams };
 }
 
+export function ensureGrokBuildAutoListItem(items: ModelListItem[]): ModelListItem[] {
+	const hasAuto = items.some(
+		(item) => item.id === "default" || item.id === AUTO_SMART_CURSOR_MODEL_ID,
+	);
+	if (!hasAuto) return items;
+	const rest = items.filter((item) => item.id !== "default");
+	if (rest.some((item) => item.id === AUTO_SMART_CURSOR_MODEL_ID)) return rest;
+	const entry: ModelListItem = {
+		id: AUTO_SMART_CURSOR_MODEL_ID,
+		displayName: "Auto",
+		parameters: [
+			{
+				id: OPTIMIZE_FOR_PARAMETER_ID,
+				values: AUTO_MODES.map((mode) => ({ value: mode.value })),
+			},
+		],
+	};
+	return [entry, ...rest];
+}
+
+export function grokBuildModelsFromListItem(item: ModelListItem): ProviderModelConfig[] {
+	if (item.id !== AUTO_SMART_CURSOR_MODEL_ID) return [grokBuildModelFromListItem(item)];
+	const parameter = item.parameters?.find(
+		(candidate) => candidate.id === OPTIMIZE_FOR_PARAMETER_ID,
+	);
+	const listed = parameter ? parameterValues(parameter) : new Set<string>();
+	const modes = AUTO_MODES.filter((mode) => listed.has(mode.value));
+	const effective = modes.length > 0 ? modes : AUTO_MODES;
+	return effective.map((mode) => ({
+		...catalogModel(`${AUTO_SMART_CURSOR_MODEL_ID}-${mode.id}`, `Auto (${mode.label})`),
+		samplingParams: {
+			[AUTO_SMART_SELECTION_ID_KEY]: AUTO_SMART_CURSOR_MODEL_ID,
+			[OPTIMIZE_FOR_VALUE_KEY]: mode.value,
+		},
+	}));
+}
+
+// Pi resolves a pinned grok-build/auto-smart-<mode> to a bare custom model
+// before the first catalog load, with no samplingParams, so the id itself
+// must carry the mode.
+function autoModeFromModelId(id: string): string | undefined {
+	if (!id.startsWith(`${AUTO_SMART_CURSOR_MODEL_ID}-`)) return undefined;
+	const suffix = id.slice(AUTO_SMART_CURSOR_MODEL_ID.length + 1);
+	return AUTO_MODES.find((mode) => mode.id === suffix)?.value;
+}
+
 export function grokBuildModelSelection(
 	model: {
 		id: string;
@@ -183,6 +249,25 @@ export function grokBuildModelSelection(
 	},
 	reasoning: string | undefined,
 ): ModelSelection {
+	// The Router contract always carries optimize_for, at every thinking
+	// level, so an Auto model ignores the reasoning argument entirely.
+	const autoId = model.samplingParams?.[AUTO_SMART_SELECTION_ID_KEY];
+	const autoValue = model.samplingParams?.[OPTIMIZE_FOR_VALUE_KEY];
+	if (
+		typeof autoId === "string" &&
+		autoId.length > 0 &&
+		typeof autoValue === "string" &&
+		autoValue.length > 0
+	) {
+		return { id: autoId, params: [{ id: OPTIMIZE_FOR_PARAMETER_ID, value: autoValue }] };
+	}
+	const bareMode = autoModeFromModelId(model.id);
+	if (bareMode !== undefined) {
+		return {
+			id: AUTO_SMART_CURSOR_MODEL_ID,
+			params: [{ id: OPTIMIZE_FOR_PARAMETER_ID, value: bareMode }],
+		};
+	}
 	const params: { id: string; value: string }[] = [];
 	const contextId = model.samplingParams?.[CONTEXT_PARAMETER_KEY];
 	const contextValue = model.samplingParams?.[CONTEXT_VALUE_KEY];
@@ -216,7 +301,7 @@ export function rememberedGrokBuildModels(
 	if (!apiKey) return [fallbackGrokBuildModel()];
 	const cached = readCachedGrokBuildModels(apiKey, cacheDir);
 	if (!cached) return [fallbackGrokBuildModel()];
-	return cached.map((item) => grokBuildModelFromListItem(item));
+	return ensureGrokBuildAutoListItem(cached).flatMap((item) => grokBuildModelsFromListItem(item));
 }
 
 // The SDK's own create-time catalog ceiling is ten seconds; this matches it.
@@ -259,12 +344,16 @@ export async function loadGrokBuildModels(
 			options?.deadlineMs ?? GROK_BUILD_MODEL_LIST_DEADLINE_MS,
 		);
 		if (models.length === 0) return [fallbackGrokBuildModel()];
+		// The cache keeps the raw list; the Auto expansion runs on every read.
 		if (rememberTo) writeCachedGrokBuildModels(apiKey, models, rememberTo);
-		return models.map((item) => grokBuildModelFromListItem(item));
+		return ensureGrokBuildAutoListItem(models).flatMap((item) => grokBuildModelsFromListItem(item));
 	} catch {
 		if (rememberTo) {
 			const cached = readCachedGrokBuildModels(apiKey, rememberTo);
-			if (cached) return cached.map((item) => grokBuildModelFromListItem(item));
+			if (cached)
+				return ensureGrokBuildAutoListItem(cached).flatMap((item) =>
+					grokBuildModelsFromListItem(item),
+				);
 		}
 		return [fallbackGrokBuildModel()];
 	}

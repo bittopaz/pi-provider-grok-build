@@ -133,7 +133,9 @@ for line in lines[1:]:
     rows.append((model, context, thinking))
 known = {
     "composer-2.5": "200K",
-    "default": "200K",
+    "auto-smart-cost": "200K",
+    "auto-smart-balance": "200K",
+    "auto-smart-intelligence": "200K",
     "glm-5.2": "200K",
     "kimi-k2.7-code": "262.1K",
     "kimi-k3": "1.0M",
@@ -153,6 +155,8 @@ for model, context, _thinking in rows:
     expect = known.get(model)
     if expect and context != expect:
         raise SystemExit(f"{model} context {context}, want {expect}")
+if "default" in by_id:
+    raise SystemExit("default still listed; the Auto entries replace it")
 if mode == "fallback":
     if rows != [("grok-4.6", "256K", "no")]:
         raise SystemExit(f"fallback table was {rows}")

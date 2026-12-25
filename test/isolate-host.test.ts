@@ -266,6 +266,7 @@ describe("child isolate host", () => {
 			writeCachedGrokBuildModels(
 				"test-key",
 				[
+					{ id: "default", displayName: "Auto" },
 					{ id: "glm-5p3", displayName: "GLM 5.3" },
 					{ id: "grok-4.7", displayName: "Grok 4.7" },
 				],
@@ -290,6 +291,16 @@ describe("child isolate host", () => {
 			if (typeof env !== "object" || env === null) throw new Error("fixture env missing");
 			expect(env.CURSOR_SDK_LOCAL_MODEL_CATALOG_JSON).toBe(
 				JSON.stringify([
+					{
+						id: "auto-smart",
+						displayName: "Auto",
+						parameters: [
+							{
+								id: "optimize_for",
+								values: [{ value: "cost" }, { value: "balanced" }, { value: "intelligence" }],
+							},
+						],
+					},
 					{ id: "glm-5p3", displayName: "GLM 5.3" },
 					{ id: "grok-4.7", displayName: "Grok 4.7" },
 				]),

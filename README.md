@@ -24,6 +24,29 @@ Set `GROK_BUILD_API_KEY`, or run `/login` in Pi and choose Grok Build.
 pi --model grok-build/grok-4.7
 ```
 
+Auto, Grok Build's automatic model selection, appears as three models:
+`auto-smart-cost` (Auto (Cost)), `auto-smart-balance` (Auto (Balance)), and
+`auto-smart-intelligence` (Auto (Intelligence)).
+
+```sh
+pi --model grok-build/auto-smart-balance
+```
+
+Each entry fixes its effort mode, so Pi's `/thinking` levels do not apply to
+it. Every request sends the mode as the Router contract's `optimize_for`
+parameter; Balance is the label, `balanced` the value on the wire, and the
+label's spelling the model id (`auto-smart-balance`). A turn
+bills at the list price of the model the backend routes to. On Balance and
+Intelligence the reply's first line names that model (for example
+`> Auto routed to Grok 4.5`); Cost does not announce it. The backend
+reports the turn's total cost, which the provider passes through; only the
+per-million rate fields show $0, because the routed model is unknown when
+the list is priced. The catalog's old `default` id is no longer offered;
+the three Auto entries replace it (an explicit `grok-build/default` still
+runs through Pi's unknown-id passthrough). The three ids also work on a
+fresh install, before Pi has saved a model catalog: the provider maps a
+bare `auto-smart-<mode>` id to the Router contract.
+
 A few things worth noting:
 
 - The id after `grok-build/` comes from your account's model catalog. With no
