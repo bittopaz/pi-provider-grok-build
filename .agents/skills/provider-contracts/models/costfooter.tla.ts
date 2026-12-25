@@ -71,7 +71,7 @@ export const closeRun = (catalog: Catalog) => {
 	if (entries.length >= 3) return; // bound the state space
 	entries.push({ totalCents: catalog * 100, fromProvider: false });
 	emitted += catalog * 100;
-	if (pendingBills < 2) pendingBills += 1;
+	if (pendingBills < 2) pendingBills += 1; // bound the state space
 };
 
 export const billRun = (rawCents: RawCents, missing: boolean) => {

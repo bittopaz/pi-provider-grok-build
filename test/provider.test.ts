@@ -1569,4 +1569,101 @@ describe("streamGrokBuild", () => {
 		expect(billRecords.length, "the shutdown recorded the in-flight bill").toBe(1);
 		expect(billRecords.at(0)?.usage.cost.total).toBeCloseTo(0.39997, 8);
 	});
+
+	it("absorbs a bill that resolves after the next turn closed", async () => {
+		let sent = 0;
+		let billed = 0;
+		const releaseBill: Array<(value: unknown) => void> = [];
+		sdk.create.mockResolvedValue({
+			send: vi.fn(
+				async (
+					_text: string,
+					options: {
+						onDelta: (args: {
+							update:
+								| { type: "text-delta"; text: string }
+								| {
+										type: "model-call-completed";
+										modelCallId: string;
+										usage: CallUsage;
+								  };
+						}) => void;
+					},
+				) => {
+					sent += 1;
+					options.onDelta({
+						update: {
+							type: "model-call-completed",
+							modelCallId: `call-${String(sent)}`,
+							usage: sent === 1 ? callUsage(10, 0) : callUsage(20, 0),
+						},
+					});
+					options.onDelta({ update: { type: "text-delta", text: "done" } });
+					return {
+						wait: async () => ({ status: "finished" as const, result: "done" }),
+						cancel: async () => undefined,
+					};
+				},
+			),
+			getUsage: async () => {
+				billed += 1;
+				const reading = billed;
+				await new Promise((resolve) => {
+					releaseBill[reading - 1] = resolve;
+				});
+				return {
+					usage: {
+						inputTokens: 0,
+						outputTokens: 0,
+						cacheReadTokens: 0,
+						cacheWriteTokens: 0,
+						totalTokens: 0,
+					},
+					cost: { rawCostCents: reading === 1 ? 25 : 60, chargedCents: 0 },
+					runs: [],
+				};
+			},
+			[Symbol.asyncDispose]: async () => undefined,
+		});
+
+		const first = await streamGrokBuild(
+			grok47,
+			transcript([{ role: "user", content: "ping", timestamp: 1 }]),
+			{ apiKey: "test-key" },
+		).result();
+		const second = await streamGrokBuild(
+			grok47,
+			transcript([
+				{ role: "user", content: "ping", timestamp: 1 },
+				{
+					role: "assistant",
+					content: first.content,
+					api: "grok-build-sdk",
+					provider: "grok-build",
+					model: grok47.id,
+					usage: first.usage,
+					stopReason: "stop",
+					timestamp: 2,
+				},
+				{ role: "user", content: "two", timestamp: 3 },
+			]),
+			{ apiKey: "test-key" },
+		).result();
+		expect(billRecords.length).toBe(0);
+
+		releaseBill[0]?.(undefined);
+		await flushBills();
+		releaseBill[1]?.(undefined);
+		await flushBills();
+
+		expect(billRecords.length).toBe(2);
+		// The first bill replaces both turns' catalog estimates, because the
+		// second turn closed before the first reading resolved.
+		expect(billRecords.at(0)?.usage.cost.total).toBeCloseTo(0.25 - 0.00003 - 0.00006, 8);
+		expect(billRecords.at(1)?.usage.cost.total).toBeCloseTo(0.35, 8);
+		expect(
+			first.usage.cost.total + second.usage.cost.total + recordedTotal(),
+			"session footer",
+		).toBeCloseTo(0.6, 8);
+	});
 });
