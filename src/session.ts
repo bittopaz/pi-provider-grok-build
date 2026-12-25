@@ -176,6 +176,17 @@ let replayedSteps = 0;
 // its tool-call-started frame and its park cannot be correlated.
 let unnamedExecuteSeen = false;
 let stepOpen = false;
+// Tool calls this step's listings announced, and calls that reached this
+// session's executor. A step can complete having announced calls that never
+// started, parked, or executed: Grok Build refuses a tool call before
+// invoking it when the model emits the arguments as a JSON string rather
+// than an object, and the backend's own tool discovery (GetDynamicTools) is
+// announced the same way and answered inside the run. A refusal the model
+// sees and retries; a discovery never crosses to this session at all. A
+// replayed call re-announces its listing too, and counts as delivered,
+// because this executor ran it in an earlier turn.
+let stepListedCalls = 0;
+let stepDeliveredCalls = 0;
 let unwatch: (() => void) | undefined;
 let disposing: Promise<void> | undefined;
 let modelCalls: ModelCallTokens[] = [];
@@ -507,6 +518,7 @@ function customTools(
 			description: spec.description,
 			...(spec.inputSchema ? { inputSchema: spec.inputSchema } : {}),
 			execute: (args, context) => {
+				stepDeliveredCalls += 1;
 				const namedId = context.toolCallId ? context.toolCallId : undefined;
 				if (namedId) {
 					// Every delivery that reaches this executor counts as executed,
@@ -1221,15 +1233,40 @@ function dumpVanishedCall(
 // count the cycles so a storm that keeps replaying while nothing new parks
 // stands out in the trace instead of reading as a turn that simply went
 // quiet. Each counted id leaves startedCalls, so a later quiet step does
-// not count it again; only a step that starts it anew does. The closed-sink
-// call site catches a replay that streams while a steer is still in
-// flight, before the resumed turn opens its sink.
-function countReplayedStep(): void {
+// not count it again; only a step that starts it anew does. The one call
+// site, ahead of every early return in the step-completed handler, also
+// catches a replay that streams while a steer is still in flight, before
+// the resumed turn opens its sink, and returns the count so a replayed
+// call can count as delivered for the unfulfilled-listing line.
+function countReplayedStep(): number {
 	const replayed = [...startedCalls.keys()].filter((id) => earlierExecutedCallIds.has(id));
-	if (replayed.length === 0) return;
+	if (replayed.length === 0) return 0;
 	for (const id of replayed) startedCalls.delete(id);
 	replayedSteps += 1;
 	void traceGrokBuildTurn("replayed-step", { calls: replayed.length, cycle: replayedSteps });
+	return replayed.length;
+}
+
+// A step that announced more tool calls than reached this executor. One
+// source is a Grok Build refusal before invocation: the runtime rejects a
+// tool call whose arguments fail its object parse, the model sees that error
+// and retries inside the run, and no started frame or execute ever arrives.
+// The other is the backend's tool discovery: a GetDynamicTools call is
+// announced like any other and answered inside the run, so it never reaches
+// this executor either. A replayed call is neither: its listing re-announces
+// a call this executor ran in an earlier turn, so it counts as delivered and
+// leaves no line. The frames cannot tell the others apart, so the line
+// marks the shortfall either way; a refusal shows as lines on consecutive
+// steps while the model re-emits the same tool, a discovery as one line
+// before the model's first delivery on that tool. The run stays alive, so
+// this line is the only pi-side record of the shortfall.
+function traceUnfulfilledListing(): void {
+	const listed = stepListedCalls;
+	const delivered = stepDeliveredCalls;
+	stepListedCalls = 0;
+	stepDeliveredCalls = 0;
+	if (listed <= delivered) return;
+	void traceGrokBuildTurn("unfulfilled-listing", { listed, delivered });
 }
 
 function applyUpdate(update: InteractionUpdate, turn: GrokBuildTurn): void {
@@ -1252,7 +1289,11 @@ function applyUpdate(update: InteractionUpdate, turn: GrokBuildTurn): void {
 	if (update.type === "step-started") {
 		// A repeated start inside one open step keeps this step's rejection credits.
 		const repeatedStart = stepOpen;
-		if (!stepOpen) rejectedIds.clear();
+		if (!repeatedStart) {
+			rejectedIds.clear();
+			stepListedCalls = 0;
+			stepDeliveredCalls = 0;
+		}
 		stepOpen = true;
 		const current = sink;
 		if (current && !current.closed) {
@@ -1265,6 +1306,12 @@ function applyUpdate(update: InteractionUpdate, turn: GrokBuildTurn): void {
 	}
 	if (update.type === "step-completed") {
 		stepOpen = false;
+		// A replayed call reached this executor in an earlier turn, so it
+		// counts as delivered before the shortfall is traced. Counting here,
+		// ahead of every early return, keeps a replay that rides a flush or a
+		// closed sink from lingering into a later step's count.
+		stepDeliveredCalls += countReplayedStep();
+		traceUnfulfilledListing();
 		const current = sink;
 		if (!current || current.closed) {
 			// A step completed while its message's deltas are held for a
@@ -1276,7 +1323,6 @@ function applyUpdate(update: InteractionUpdate, turn: GrokBuildTurn): void {
 				held.textGapArmed = true;
 				held.thinkingGapArmed = true;
 			}
-			countReplayedStep();
 			return;
 		}
 		expectedToolCount = undefined;
@@ -1322,7 +1368,6 @@ function applyUpdate(update: InteractionUpdate, turn: GrokBuildTurn): void {
 				failWithoutReply(current, VANISHED_STEP);
 			}
 		}
-		countReplayedStep();
 		return;
 	}
 	if (update.type === "tool-call-started") {
@@ -1350,6 +1395,13 @@ function applyUpdate(update: InteractionUpdate, turn: GrokBuildTurn): void {
 		return;
 	}
 	if (update.type === "tool-requests-listed") {
+		// The counter counts even while the sink is closed, so a step that
+		// streams whole inside a steer window still traces its shortfall at
+		// step-completed; the announced-set machinery below stays sink-scoped.
+		// The counter accumulates, reading the frame as calls this step
+		// announced, while expectedToolCount keeps its pre-existing replacing
+		// read; no observed step has listed more than once.
+		stepListedCalls += update.callCount;
 		if (!sink || sink.closed) return;
 		expectedToolCount = update.callCount;
 		scheduleFlush();
@@ -1571,6 +1623,8 @@ async function dispose(): Promise<void> {
 	earlierExecutedCallIds.clear();
 	unnamedExecuteSeen = false;
 	stepOpen = false;
+	stepListedCalls = 0;
+	stepDeliveredCalls = 0;
 	stormedRun = false;
 	splitEdits.clear();
 	const current = live;
