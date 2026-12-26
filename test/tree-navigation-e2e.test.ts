@@ -400,37 +400,36 @@ describe("tree navigation e2e through the grok-build provider", () => {
 		expect(retyped.text).not.toContain("tree-ans-2");
 	}, 60_000);
 
-	it("reports no new user text when a rewind is resent verbatim", async () => {
+	it("replays the active path on a fresh agent when a rewind is resent verbatim", async () => {
 		const { session, spawnLog, sendLog } = await createTreeSession({ fixtureMode: "tree" });
 		await session.prompt("alpha-question");
 		await session.prompt("beta-question");
 
 		const u2Id = entryIdFor(session, "user", "beta-question");
 		await session.navigateTree(u2Id, { summarize: false });
-		// Resending the identical text makes pi's context an exact prefix
-		// match of what the live agent already saw, so the provider has no new
-		// user text to send. It must fail the turn rather than continue an
-		// agent whose own abandoned answer is no longer on pi's path.
+		// The resent text matches the abandoned user message, but the live
+		// agent still holds tree-ans-2, which is no longer on pi's path. The
+		// provider replays the active path on a fresh agent.
 		await session.prompt("beta-question");
 
-		const last = lastAssistant(session);
-		expect(last.stopReason).toBe("error");
-		expect(last.errorMessage).toContain("no new user text");
-		// Nothing was sent to any agent for the failed turn.
+		expect(lastAssistant(session).stopReason).not.toBe("error");
+		expect(readSpawnPids(spawnLog)).toHaveLength(2);
 		const sends = readLogLines(sendLog).filter((line) => line.frame === "send");
-		expect(sends).toHaveLength(2);
+		const livePid = sends[0]?.pid;
+		const resent = sends.find(
+			(line) => line.pid !== livePid && line.text?.includes("beta-question"),
+		);
+		if (!resent?.text || livePid === undefined || resent.pid === undefined)
+			throw new Error("missing resent send");
+		expect(resent.pid).not.toBe(livePid);
+		expect(resent.text).toContain("alpha-question");
+		expect(resent.text).toContain("tree-ans-1");
+		expect(resent.text).toContain("beta-question");
+		expect(resent.text).not.toContain("tree-ans-2");
 
-		// The failed turn does not dispose the live agent, and the next
-		// normal prompt still prefix-matches the agent's seen marks — so the
-		// provider continues the same agent. That agent still holds the
-		// abandoned answer it produced on the old branch, while pi's active
-		// path no longer contains it: the corruption the rewind was meant to
-		// undo leaks into the new branch.
-		await session.prompt("gamma-question");
-		expect(readSpawnPids(spawnLog)).toHaveLength(1);
-		const sendsAfter = readLogLines(sendLog).filter((line) => line.frame === "send");
-		expect(sendsAfter).toHaveLength(3);
-		expect(sendsAfter[2]?.text).toBe("gamma-question");
+		// Read the path before gamma. The fresh agent's next answer is also
+		// named tree-ans-2, so a later check could not tell the abandoned
+		// answer from the new one.
 		const pathAnswers = session.messages
 			.filter((message) => message.role === "assistant")
 			.map((message) => textOfContent(message.content));
@@ -439,6 +438,13 @@ describe("tree navigation e2e through the grok-build provider", () => {
 			.filter((entry) => entry.role === "assistant")
 			.map((entry) => entry.text);
 		expect(rawAnswers).toContain("tree-ans-2");
+
+		await session.prompt("gamma-question");
+		expect(readSpawnPids(spawnLog)).toHaveLength(2);
+		const sendsAfter = readLogLines(sendLog).filter((line) => line.frame === "send");
+		const gamma = sendsAfter.find((line) => line.text?.includes("gamma-question"));
+		expect(gamma?.pid).toBe(resent.pid);
+		expect(gamma?.text).toBe("gamma-question");
 	}, 60_000);
 
 	it("abandons a parked tool call and replays only the new path when a branch replaces a tool run", async () => {
@@ -479,7 +485,7 @@ describe("tree navigation e2e through the grok-build provider", () => {
 		await waitForLogLine(sendLog, (line) => line.pid === livePid && line.frame === "dispose");
 	}, 60_000);
 
-	it("keeps a stale answer in the agent when a context edit rewrites it", async () => {
+	it("replays the rewritten answer on a fresh agent when a context edit changes it", async () => {
 		const { session, spawnLog, sendLog } = await createTreeSession({
 			fixtureMode: "tree",
 			rewriteAnswer: { from: "tree-ans-2", to: "EDITED-ANSWER" },
@@ -487,20 +493,20 @@ describe("tree navigation e2e through the grok-build provider", () => {
 		await session.prompt("alpha-question");
 		await session.prompt("beta-question");
 		// The turn_end boundary draft rewrote the agent's own last answer in
-		// pi's context, the way an extension rewrite does.
+		// pi's context, the way an extension rewrite does. The agent still
+		// holds tree-ans-2, so the next prompt replays the rewritten path.
 		await session.prompt("gamma-question");
 
-		// Pi's delivered context still extends the seen prefix (the edit
-		// sits beyond it), so the provider continues the same agent...
-		expect(readSpawnPids(spawnLog)).toHaveLength(1);
+		expect(readSpawnPids(spawnLog)).toHaveLength(2);
 		const sends = readLogLines(sendLog).filter((line) => line.frame === "send");
-		expect(sends).toHaveLength(3);
-		// ...and sends only the new user text: the rewrite never reaches the
-		// agent, which still holds its original answer.
-		expect(sends[2]?.text).toBe("gamma-question");
+		const livePid = sends[0]?.pid;
+		const gamma = sends.find((line) => line.text?.includes("gamma-question"));
+		if (!gamma?.text || livePid === undefined) throw new Error("missing gamma send");
+		expect(gamma.pid).not.toBe(livePid);
+		expect(gamma.text).toContain("EDITED-ANSWER");
+		expect(gamma.text).toContain("gamma-question");
+		expect(gamma.text).not.toBe("gamma-question");
 
-		// Pi's active path carries the replacement while the raw entry keeps
-		// the original: the agent's held context has diverged from pi's path.
 		const projected = session.messages
 			.filter((message) => message.role === "assistant")
 			.map((message) => textOfContent(message.content));
