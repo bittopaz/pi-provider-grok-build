@@ -5,8 +5,11 @@
 //   listTools       - the tool-requests-listed handler
 //   startStep       - the step-started handler
 //   completeStep    - the step-completed handler, including the vanished-step
-//                     close (failWithoutReply)
+//                     split: a call the backend answered itself recovers
+//                     (the sink stays open), one with no result fails the
+//                     turn (failWithoutReply)
 //   callStarted     - the tool-call-started handler
+//   callAnswered    - the tool-call-completed handler carrying a result
 //   execute         - the customTools execute path, with
 //                     rejectionForMissingRequired reduced to "the modeled tool
 //                     has one required field", so empty arguments reject and
@@ -20,7 +23,9 @@
 //   disposeAgent    - dispose
 // Not modeled: tail tearing (held text/thinking), split edits, steer and
 // storm paths, the rewrite cut, usage pricing (costfooter.tla.ts), tracing,
-// unnamed tool deliveries (they only disable the vanished-step close).
+// unnamed tool deliveries (they only disable the vanished-step close),
+// completed updates without a result (the fail path is reachable through
+// a started call that never completes).
 // lastEvent is collapsed to three values and listTools(0) is left out, to
 // bound the state space; neither changes what the invariants sample.
 // Timers fire as tick actions; the interleavings are the point.
@@ -39,6 +44,12 @@ let stepOpen = false;
 let rejectedIds: CallId[] = [];
 let answeredIds: CallId[] = [];
 let startedIds: CallId[] = [];
+// Call ids whose completed update carried a result: the backend answered
+// them server-side, so the run goes on without Pi.
+let serverAnsweredIds: CallId[] = [];
+// Set by completeStep when it stands down over server-answered vanished
+// calls; sampled only while lastEvent is step-completed.
+let stepRecovered = false;
 let executedIds: CallId[] = [];
 let flushArmed = false;
 let stallArmed = false;
@@ -91,6 +102,7 @@ function disposeState(): void {
 	rejectedIds = [];
 	answeredIds = [];
 	startedIds = [];
+	serverAnsweredIds = [];
 	executedIds = [];
 	stepOpen = false;
 	clearFlushTimer();
@@ -100,6 +112,8 @@ export const openTurn = () => {
 	sinkOpen = true;
 	stepOpen = false;
 	startedIds = [];
+	serverAnsweredIds = [];
+	stepRecovered = false;
 	deadlineArmed = true;
 	lastEvent = "other";
 	doScheduleFlush();
@@ -122,6 +136,7 @@ export const startStep = () => {
 export const completeStep = () => {
 	stepOpen = false;
 	lastEvent = "step-completed";
+	stepRecovered = false;
 	if (!sinkOpen) return;
 	expectedToolCount = null;
 	rejectedIds = [];
@@ -130,15 +145,34 @@ export const completeStep = () => {
 		return;
 	}
 	const vanished = startedIds.filter((id) => !executedIds.includes(id));
-	if (vanished.length > 0) {
-		// failWithoutReply: the turn fails with a retryable error
+	const unanswered = vanished.filter((id) => !serverAnsweredIds.includes(id));
+	if (unanswered.length > 0) {
+		// failWithoutReply: the run can be waiting on a delivery that never
+		// comes, so the turn fails with a retryable error
 		clearFlushTimer();
 		sinkOpen = false;
 		deadlineArmed = false;
 		disposeState();
+		return;
+	}
+	if (vanished.length > 0) {
+		// The backend answered these calls itself, so the run goes on
+		// without Pi: the sink stays open for a later step's deliveries or
+		// the run's own finish.
+		stepRecovered = true;
+		startedIds = startedIds.filter((id) => executedIds.includes(id));
+		serverAnsweredIds = serverAnsweredIds.filter((id) => executedIds.includes(id));
 	}
 };
 
+export const callAnswered = (id: CallId) => {
+	// The tool-call-completed handler carrying a result: the backend finished
+	// the call itself. The id lands in startedIds even without its started
+	// frame, mirroring the source's startedCalls entry.
+	if (!startedIds.includes(id)) startedIds.push(id);
+	if (!serverAnsweredIds.includes(id)) serverAnsweredIds.push(id);
+	lastEvent = "other";
+};
 export const callStarted = (id: CallId) => {
 	if (!startedIds.includes(id)) startedIds.push(id);
 	lastEvent = "other";
@@ -242,6 +276,12 @@ export const freshParksHaveAPendingTimer = () =>
 // A completed step delivers everything that parked while its sink is open.
 export const stepCompletedDelivers = () =>
 	lastEvent !== "step-completed" || !sinkOpen || fresh().length === 0;
+
+// A step whose vanished calls the backend answered itself leaves the sink
+// open: the run continues without Pi and a later step delivers or the run
+// finishes.
+export const recoveredStepLeavesSinkOpen = () =>
+	lastEvent !== "step-completed" || !stepRecovered || sinkOpen;
 
 // A finished run delivers or closes.
 export const runFinishDelivers = () =>

@@ -154,13 +154,13 @@ const answeredIds = new Set<string>();
 // updates, so a vanished call leaves behind what Grok Build ran and whether
 // its completed update carried the tool's result. A completed update whose
 // started frame never arrived also lands here, so a call the SDK finished
-// without Pi and without even its started frame fails the turn at
-// step-completed instead of riding the deadline. Grok Build can finish a
-// step's tool calls without ever running them through this session: execute
-// is never invoked, Pi never sees the calls, and the model keeps going on
-// results Pi never gave it. Such a step is dead from this side, so the first
-// of them fails the message with a retryable error instead of leaving the
-// turn on a sink no tool call can ever close.
+// without Pi is seen at step-completed even without its started frame.
+// Grok Build can finish a step's tool calls without ever running them
+// through this session: execute is never invoked and Pi never sees the
+// calls. A call whose completed update carried a result was answered
+// server-side, so the model already knows the outcome and the run goes on
+// without Pi; only a call with no result can leave the run waiting on a
+// delivery that never comes, and that one fails the turn.
 const startedCalls = new Map<string, { started?: SDKToolCall; completed?: SDKToolCall }>();
 const turnExecutedCallIds = new Set<string>();
 // Calls earlier turns of this agent already executed, moved here as each
@@ -1373,16 +1373,24 @@ function applyUpdate(update: InteractionUpdate, turn: GrokBuildTurn): void {
 		// Grok Build sends step-completed only after the step's tool calls
 		// finish, so a call whose execute is still in flight holds it back.
 		// A completion alone never cuts: the server can name a call complete
-		// before the executor sees it. With the sink still open and nothing
-		// parked, a call the step started that never reached this executor
-		// means the run finished it without Pi, and no delivery can ever
+		// before the executor sees it. A call the step started that never
+		// reached this executor splits on whether its completed update
+		// carried a result. With one, the backend finished the call itself
+		// and already told the model the outcome, so the run goes on without
+		// Pi: the model retries the call in a later step (the shape a
+		// pre-invocation refusal already shows) or answers with text, and
+		// the sink stays open for either. Without one, the run can be
+		// waiting on a delivery that never comes, and no delivery can ever
 		// close the sink, so the turn would ride to its deadline.
 		if (!unnamedExecuteSeen) {
 			const vanished = [...startedCalls.keys()].filter(
 				(id) => !turnExecutedCallIds.has(id) && !earlierExecutedCallIds.has(id),
 			);
-			if (vanished.length > 0) {
-				const id = vanished[0] ?? "";
+			const unanswered = vanished.filter(
+				(id) => startedCalls.get(id)?.completed?.result === undefined,
+			);
+			if (unanswered.length > 0) {
+				const id = unanswered[0] ?? "";
 				const payloads = startedCalls.get(id);
 				const completed = payloads?.completed;
 				void traceGrokBuildTurn("vanished-step", {
@@ -1399,6 +1407,22 @@ function applyUpdate(update: InteractionUpdate, turn: GrokBuildTurn): void {
 				// second generation onto it, so no answer here is kept: the
 				// turn fails with a retryable error and pi replays it whole.
 				failWithoutReply(current, VANISHED_STEP);
+			} else if (vanished.length > 0) {
+				for (const id of vanished) {
+					const payloads = startedCalls.get(id);
+					const completed = payloads?.completed;
+					void traceGrokBuildTurn("vanished-step", {
+						callId: id,
+						tool: completed?.type ?? payloads?.started?.type ?? "",
+						hasResult: true,
+						recovered: true,
+						// The dump follows the trace-on rule of the fail path above.
+						dump: grokBuildTurnTraceEnabled() ? dumpVanishedCall(id, payloads, turn.scrub) : "",
+					});
+					// The run already answered this call, so its id must not
+					// re-report as vanished at a later step-completed.
+					startedCalls.delete(id);
+				}
 			}
 		}
 		return;
@@ -1805,11 +1829,11 @@ function cutRegeneratedAnswer(current: Sink): void {
 	void dispose();
 }
 
-// The run is continuing on its own, rewriting after a turn end or
-// finishing tool calls Pi never received. There is no reply to keep —
-// streamed text is a preamble the vanished call never fulfilled — so the
-// message fails and the session retries instead of waiting on a run that
-// never ends.
+// The run is continuing on its own, rewriting after a turn end, or it
+// finished a tool call Pi never received and never answered. There is no
+// reply to keep — streamed text is a preamble the vanished call never
+// fulfilled — so the message fails and the session retries instead of
+// waiting on a run that never ends.
 function failWithoutReply(current: Sink, message: string): void {
 	clearFlushTimer();
 	settleCalls(current.partial.usage, usageModel);

@@ -335,7 +335,7 @@ describe("a step the SDK replays from an earlier turn", () => {
 			emit({
 				type: "tool-call-completed",
 				callId: "call-2",
-				toolCall: { type: "echo", result: { content: [{ type: "text", text: "log" }] } },
+				toolCall: { type: "echo" },
 			});
 			emit({ type: "step-completed" });
 		});

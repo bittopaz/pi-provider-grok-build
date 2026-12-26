@@ -127,7 +127,7 @@ describe("a tool call the SDK finishes without this session's executor", () => {
 		}
 	});
 
-	it("fails the turn when a completed update arrives for a call whose started frame never did", async () => {
+	it("lets the run answer when a completed update with a result arrives for a call whose started frame never did", async () => {
 		const send = vi.fn(async (_text: string, options: DeltaOptions) => {
 			options.onDelta?.({ update: { type: "step-started" } });
 			options.onDelta?.({
@@ -136,11 +136,114 @@ describe("a tool call the SDK finishes without this session's executor", () => {
 					callId: "call-1",
 					toolCall: {
 						type: "read",
-						args: { path: "/tmp/llms.txt", note: "api key test-key inline" },
-						result: { content: [{ type: "text", text: "heading" }] },
+						args: { path: "/tmp/llms.txt" },
+						result: { status: "error", error: { message: "Tool execution error" } },
 					},
 				},
 			});
+			options.onDelta?.({ update: { type: "step-completed" } });
+			// The backend already told the model the call failed, so the run
+			// goes on and answers instead of retrying.
+			options.onDelta?.({ update: { type: "text-delta", text: "The file is fine." } });
+			options.onDelta?.({ update: { type: "turn-ended" } });
+			return {
+				wait: async () => ({ status: "finished" as const, result: "" }),
+				cancel: async () => undefined,
+			};
+		});
+		finishedAgent(send);
+
+		const startedAt = Date.now();
+		const message = await streamGrokBuild(
+			model,
+			transcript([{ role: "user", content: "check the file", timestamp: 1 }]),
+			{ apiKey: "test-key" },
+		).result();
+
+		// The backend finished the call itself, so the run continues without
+		// Pi and its answer is kept instead of failing the turn.
+		expect(Date.now() - startedAt).toBeLessThan(1_200);
+		expect(message.stopReason).toBe("stop");
+		expect(message.errorMessage).toBeUndefined();
+		const text = (message.content ?? [])
+			.filter((block) => block.type === "text")
+			.map((block) => (block as { text: string }).text)
+			.join("");
+		expect(text).toContain("The file is fine.");
+	});
+
+	it("delivers the model's in-run retry after the backend finished a call itself", async () => {
+		setGrokBuildToolSource(() => [{ name: "echo", description: "Echo a label" }]);
+		const send = vi.fn(async (_text: string, options: DeltaOptions) => {
+			const execute = options.local?.customTools?.echo?.execute;
+			if (!execute) throw new Error("expected an echo custom tool");
+			options.onDelta?.({ update: { type: "step-started" } });
+			options.onDelta?.({ update: { type: "tool-requests-listed", callCount: 1 } });
+			options.onDelta?.({ update: { type: "tool-call-started", callId: "call-1" } });
+			options.onDelta?.({
+				update: {
+					type: "tool-call-completed",
+					callId: "call-1",
+					toolCall: {
+						type: "mcp",
+						args: { providerIdentifier: "custom-user-tools", toolName: "echo", args: {} },
+						result: { status: "error", error: { message: "Tool execution error" } },
+					},
+				},
+			});
+			options.onDelta?.({ update: { type: "step-completed" } });
+			// The model sees the server-side error and retries inside the run.
+			options.onDelta?.({ update: { type: "step-started" } });
+			options.onDelta?.({ update: { type: "tool-requests-listed", callCount: 1 } });
+			options.onDelta?.({ update: { type: "tool-call-started", callId: "call-2" } });
+			const pending = execute({ label: "retry" }, { toolCallId: "call-2" });
+			return {
+				wait: () =>
+					pending.then(
+						() => ({ status: "finished" as const, result: "" }),
+						() => ({ status: "cancelled" as const }),
+					),
+				cancel: async () => undefined,
+			};
+		});
+		finishedAgent(send);
+
+		const startedAt = Date.now();
+		const message = await streamGrokBuild(
+			model,
+			transcript([{ role: "user", content: "check the file", timestamp: 1 }]),
+			{ apiKey: "test-key" },
+		).result();
+
+		expect(Date.now() - startedAt).toBeLessThan(1_200);
+		expect(message.stopReason).toBe("toolUse");
+		expect(message.errorMessage).toBeUndefined();
+		expect(message.content).toContainEqual({
+			type: "toolCall",
+			id: "call-2",
+			name: "echo",
+			arguments: { label: "retry" },
+		});
+	});
+
+	it("still fails the turn when one vanished call has no server-side result", async () => {
+		const send = vi.fn(async (_text: string, options: DeltaOptions) => {
+			options.onDelta?.({ update: { type: "step-started" } });
+			options.onDelta?.({ update: { type: "tool-call-started", callId: "call-1" } });
+			options.onDelta?.({
+				update: {
+					type: "tool-call-completed",
+					callId: "call-1",
+					toolCall: {
+						type: "mcp",
+						args: { providerIdentifier: "custom-user-tools", toolName: "echo", args: {} },
+						result: { status: "error", error: { message: "Tool execution error" } },
+					},
+				},
+			});
+			// A second call the backend started but never answered: the run can
+			// be waiting on a delivery that never comes.
+			options.onDelta?.({ update: { type: "tool-call-started", callId: "call-2" } });
 			options.onDelta?.({ update: { type: "step-completed" } });
 			return {
 				wait: () => new Promise<never>(() => undefined),
@@ -156,14 +259,11 @@ describe("a tool call the SDK finishes without this session's executor", () => {
 			{ apiKey: "test-key" },
 		).result();
 
-		// Before the instrumentation this shape was invisible to the check, so
-		// the turn rode the turn deadline instead of failing fast.
 		expect(Date.now() - startedAt).toBeLessThan(1_200);
 		expect(message.stopReason).toBe("error");
 		expect(message.errorMessage).toContain("Pi never received");
 		expect(isRetryableAssistantError(message)).toBe(true);
 	});
-
 	it("fails the turn when a step completes over an unexecuted call, even after streaming text", async () => {
 		const send = vi.fn(async (_text: string, options: DeltaOptions) => {
 			options.onDelta?.({ update: { type: "text-delta", text: "I will check the file." } });
@@ -294,7 +394,7 @@ describe("a tool call the SDK finishes without this session's executor", () => {
 		);
 	});
 
-	it("names the vanished call's tool and result presence, and dumps its payloads", async () => {
+	it("traces and dumps a call the backend finished itself, and keeps the run's answer", async () => {
 		const dir = await mkdtemp(join(tmpdir(), "cursor-vanished-dump-"));
 		const file = join(dir, "trace.jsonl");
 		process.env.PI_GROK_BUILD_TURN_TRACE = "1";
@@ -325,8 +425,10 @@ describe("a tool call the SDK finishes without this session's executor", () => {
 					},
 				});
 				options.onDelta?.({ update: { type: "step-completed" } });
+				options.onDelta?.({ update: { type: "text-delta", text: "The file is fine." } });
+				options.onDelta?.({ update: { type: "turn-ended" } });
 				return {
-					wait: () => new Promise<never>(() => undefined),
+					wait: async () => ({ status: "finished" as const, result: "" }),
 					cancel: async () => undefined,
 				};
 			});
@@ -338,7 +440,7 @@ describe("a tool call the SDK finishes without this session's executor", () => {
 				{ apiKey: "test-key" },
 			).result();
 
-			expect(message.stopReason).toBe("error");
+			expect(message.stopReason).toBe("stop");
 			const vanished = await vi.waitFor(async () => {
 				const written = (await readFile(file, "utf8"))
 					.trim()
@@ -346,11 +448,18 @@ describe("a tool call the SDK finishes without this session's executor", () => {
 					.map((line) => JSON.parse(line) as Record<string, unknown>);
 				const line = written.find((entry) => entry.event === "vanished-step");
 				expect(line).toBeDefined();
-				return line as { callId: string; tool: string; hasResult: boolean; dump: string };
+				return line as {
+					callId: string;
+					tool: string;
+					hasResult: boolean;
+					recovered?: boolean;
+					dump: string;
+				};
 			});
 			expect(vanished.callId).toBe("call-1");
 			expect(vanished.tool).toBe("read");
 			expect(vanished.hasResult).toBe(true);
+			expect(vanished.recovered).toBe(true);
 			dumpFile = vanished.dump;
 			const dump = JSON.parse(await readFile(vanished.dump, "utf8")) as {
 				callId: string;
@@ -372,7 +481,6 @@ describe("a tool call the SDK finishes without this session's executor", () => {
 			if (dumpFile) await rm(dumpFile, { force: true });
 		}
 	});
-
 	it("delivers a parked set at step-completed without cutting", async () => {
 		setGrokBuildToolSource(() => [{ name: "echo", description: "Echo a label" }]);
 		const send = vi.fn(async (_text: string, options: DeltaOptions) => {
