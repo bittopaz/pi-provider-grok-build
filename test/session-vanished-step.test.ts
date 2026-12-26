@@ -481,6 +481,66 @@ describe("a tool call the SDK finishes without this session's executor", () => {
 			if (dumpFile) await rm(dumpFile, { force: true });
 		}
 	});
+	it("does not re-report a recovered call at a later step-completed", async () => {
+		const dir = await mkdtemp(join(tmpdir(), "cursor-vanished-dump-"));
+		const file = join(dir, "trace.jsonl");
+		process.env.PI_GROK_BUILD_TURN_TRACE = "1";
+		process.env.PI_GROK_BUILD_TURN_TRACE_FILE = file;
+		const dumps: string[] = [];
+		try {
+			const send = vi.fn(async (_text: string, options: DeltaOptions) => {
+				options.onDelta?.({ update: { type: "step-started" } });
+				options.onDelta?.({ update: { type: "tool-call-started", callId: "call-1" } });
+				options.onDelta?.({
+					update: {
+						type: "tool-call-completed",
+						callId: "call-1",
+						toolCall: {
+							type: "mcp",
+							args: { providerIdentifier: "custom-user-tools", toolName: "echo", args: {} },
+							result: { status: "error", error: { message: "Tool execution error" } },
+						},
+					},
+				});
+				options.onDelta?.({ update: { type: "step-completed" } });
+				// A later step completes over the same call again.
+				options.onDelta?.({ update: { type: "step-started" } });
+				options.onDelta?.({ update: { type: "step-completed" } });
+				options.onDelta?.({ update: { type: "text-delta", text: "The file is fine." } });
+				options.onDelta?.({ update: { type: "turn-ended" } });
+				return {
+					wait: async () => ({ status: "finished" as const, result: "" }),
+					cancel: async () => undefined,
+				};
+			});
+			finishedAgent(send);
+
+			const message = await streamGrokBuild(
+				model,
+				transcript([{ role: "user", content: "check the file", timestamp: 1 }]),
+				{ apiKey: "test-key" },
+			).result();
+
+			expect(message.stopReason).toBe("stop");
+			const vanished = await vi.waitFor(async () => {
+				const written = (await readFile(file, "utf8"))
+					.trim()
+					.split("\n")
+					.map((line) => JSON.parse(line) as Record<string, unknown>);
+				const lines = written.filter((entry) => entry.event === "vanished-step");
+				expect(lines.length).toBeGreaterThan(0);
+				return lines as { recovered?: boolean; dump: string }[];
+			});
+			expect(vanished.length).toBe(1);
+			expect(vanished[0]?.recovered).toBe(true);
+			dumps.push(vanished[0]?.dump ?? "");
+		} finally {
+			delete process.env.PI_GROK_BUILD_TURN_TRACE;
+			delete process.env.PI_GROK_BUILD_TURN_TRACE_FILE;
+			await rm(dir, { recursive: true, force: true });
+			for (const dump of dumps) await rm(dump, { force: true });
+		}
+	});
 	it("delivers a parked set at step-completed without cutting", async () => {
 		setGrokBuildToolSource(() => [{ name: "echo", description: "Echo a label" }]);
 		const send = vi.fn(async (_text: string, options: DeltaOptions) => {

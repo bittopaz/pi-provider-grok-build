@@ -10,6 +10,9 @@
 //                     turn (failWithoutReply)
 //   callStarted     - the tool-call-started handler
 //   callAnswered    - the tool-call-completed handler carrying a result
+//                     (modeled for c1 only; c2's answered shape is the
+//                     symmetric mirror, and the mixed step still runs through
+//                     c2 as the unanswered side)
 //   execute         - the customTools execute path, with
 //                     rejectionForMissingRequired reduced to "the modeled tool
 //                     has one required field", so empty arguments reject and
@@ -28,6 +31,9 @@
 // a started call that never completes).
 // lastEvent is collapsed to three values and listTools(0) is left out, to
 // bound the state space; neither changes what the invariants sample.
+// lastStepOutcome is cleared beside lastEvent by every non-completeStep
+// action for the same reason: it must multiply only the states a
+// step-completed leaves behind.
 // Timers fire as tick actions; the interleavings are the point.
 
 type CallId = "c1" | "c2";
@@ -47,9 +53,11 @@ let startedIds: CallId[] = [];
 // Call ids whose completed update carried a result: the backend answered
 // them server-side, so the run goes on without Pi.
 let serverAnsweredIds: CallId[] = [];
-// Set by completeStep when it stands down over server-answered vanished
-// calls; sampled only while lastEvent is step-completed.
-let stepRecovered = false;
+// What the last completeStep did over vanished calls: stood down because
+// the backend answered them, failed the turn, or nothing. Cleared beside
+// lastEvent by every other action, so it multiplies only the states a
+// step-completed leaves behind, not the whole space.
+let lastStepOutcome: "none" | "recovered" | "failed" = "none";
 let executedIds: CallId[] = [];
 let flushArmed = false;
 let stallArmed = false;
@@ -113,9 +121,9 @@ export const openTurn = () => {
 	stepOpen = false;
 	startedIds = [];
 	serverAnsweredIds = [];
-	stepRecovered = false;
 	deadlineArmed = true;
 	lastEvent = "other";
+	lastStepOutcome = "none";
 	doScheduleFlush();
 };
 
@@ -123,6 +131,7 @@ export const listTools = (count: Count) => {
 	if (!sinkOpen) return;
 	expectedToolCount = count;
 	lastEvent = "other";
+	lastStepOutcome = "none";
 	doScheduleFlush();
 };
 
@@ -130,13 +139,14 @@ export const startStep = () => {
 	if (!stepOpen) rejectedIds = [];
 	stepOpen = true;
 	lastEvent = "other";
+	lastStepOutcome = "none";
 	doScheduleFlush();
 };
 
 export const completeStep = () => {
 	stepOpen = false;
 	lastEvent = "step-completed";
-	stepRecovered = false;
+	lastStepOutcome = "none";
 	if (!sinkOpen) return;
 	expectedToolCount = null;
 	rejectedIds = [];
@@ -149,6 +159,7 @@ export const completeStep = () => {
 	if (unanswered.length > 0) {
 		// failWithoutReply: the run can be waiting on a delivery that never
 		// comes, so the turn fails with a retryable error
+		lastStepOutcome = "failed";
 		clearFlushTimer();
 		sinkOpen = false;
 		deadlineArmed = false;
@@ -159,28 +170,31 @@ export const completeStep = () => {
 		// The backend answered these calls itself, so the run goes on
 		// without Pi: the sink stays open for a later step's deliveries or
 		// the run's own finish.
-		stepRecovered = true;
+		lastStepOutcome = "recovered";
 		startedIds = startedIds.filter((id) => executedIds.includes(id));
 		serverAnsweredIds = serverAnsweredIds.filter((id) => executedIds.includes(id));
 	}
 };
 
-export const callAnswered = (id: CallId) => {
+export const callAnswered = (id: "c1") => {
 	// The tool-call-completed handler carrying a result: the backend finished
 	// the call itself. The id lands in startedIds even without its started
 	// frame, mirroring the source's startedCalls entry.
 	if (!startedIds.includes(id)) startedIds.push(id);
 	if (!serverAnsweredIds.includes(id)) serverAnsweredIds.push(id);
 	lastEvent = "other";
+	lastStepOutcome = "none";
 };
 export const callStarted = (id: CallId) => {
 	if (!startedIds.includes(id)) startedIds.push(id);
 	lastEvent = "other";
+	lastStepOutcome = "none";
 };
 
 export const execute = (id: CallId, args: "valid" | "empty") => {
 	if (!executedIds.includes(id)) executedIds.push(id);
 	lastEvent = "other";
+	lastStepOutcome = "none";
 	const existing = parks.find((park) => park.id === id);
 	if (existing) {
 		doScheduleFlush();
@@ -207,6 +221,7 @@ export const piResult = (id: CallId) => {
 	if (!park) return;
 	parks = parks.filter((candidate) => candidate !== park);
 	lastEvent = "other";
+	lastStepOutcome = "none";
 };
 
 /** @fair */
@@ -214,6 +229,7 @@ export const quietTick = () => {
 	if (!flushArmed) return;
 	flushArmed = false;
 	lastEvent = "other";
+	lastStepOutcome = "none";
 	const pending = fresh();
 	if (pending.length === 0) return;
 	if (stepOpen && !announcedSetParked(pending.length)) stallArmed = true;
@@ -227,6 +243,7 @@ export const stallTick = () => {
 	if (!stallArmed) return;
 	stallArmed = false;
 	lastEvent = "other";
+	lastStepOutcome = "none";
 	const pending = fresh();
 	if (pending.length === 0 || !stepOpen || announcedSetParked(pending.length)) return;
 	expectedToolCount = null;
@@ -247,6 +264,7 @@ export const runFinishes = () => {
 
 export const turnEnds = () => {
 	lastEvent = "other";
+	lastStepOutcome = "none";
 	if (!sinkOpen) return;
 	if (fresh().length > 0) return;
 	expectedToolCount = null;
@@ -256,6 +274,7 @@ export const turnEnds = () => {
 export const deadlineTick = () => {
 	if (!deadlineArmed || !sinkOpen) return;
 	lastEvent = "other";
+	lastStepOutcome = "none";
 	sinkOpen = false; // finishError
 	deadlineArmed = false;
 	disposeState();
@@ -263,6 +282,7 @@ export const deadlineTick = () => {
 
 export const disposeAgent = () => {
 	lastEvent = "other";
+	lastStepOutcome = "none";
 	sinkOpen = false;
 	deadlineArmed = false;
 	disposeState();
@@ -281,7 +301,12 @@ export const stepCompletedDelivers = () =>
 // open: the run continues without Pi and a later step delivers or the run
 // finishes.
 export const recoveredStepLeavesSinkOpen = () =>
-	lastEvent !== "step-completed" || !stepRecovered || sinkOpen;
+	lastEvent !== "step-completed" || lastStepOutcome !== "recovered" || sinkOpen;
+
+// A step that fails over an unanswered vanished call closes the sink: the
+// run can be waiting on a delivery that never comes.
+export const failedStepClosesSink = () =>
+	lastEvent !== "step-completed" || lastStepOutcome !== "failed" || !sinkOpen;
 
 // A finished run delivers or closes.
 export const runFinishDelivers = () =>

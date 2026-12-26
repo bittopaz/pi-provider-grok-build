@@ -1414,7 +1414,7 @@ function applyUpdate(update: InteractionUpdate, turn: GrokBuildTurn): void {
 					void traceGrokBuildTurn("vanished-step", {
 						callId: id,
 						tool: completed?.type ?? payloads?.started?.type ?? "",
-						hasResult: true,
+						hasResult: completed?.result !== undefined,
 						recovered: true,
 						// The dump follows the trace-on rule of the fail path above.
 						dump: grokBuildTurnTraceEnabled() ? dumpVanishedCall(id, payloads, turn.scrub) : "",

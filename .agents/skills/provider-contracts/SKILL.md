@@ -85,7 +85,7 @@ Each property was shown failing on a scratch break, then restored:
 
 ## Bounds and what a pass does not cover
 
-Numbers are -3..3 or the listed literals; two tool call ids; announced counts
+Numbers are -3..3 or the listed literals; two tool call ids (the flush model's server-answered dimension covers one of them); announced counts
 1-3; up to four replay blocks; up to three cost messages;
 block deltas up to six characters. A pass
 covers these bounds only.
