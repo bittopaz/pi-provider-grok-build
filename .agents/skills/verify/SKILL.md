@@ -63,6 +63,12 @@ first send against pi's current path (the session entries), and confirm the
 abandoned branch's text appears only in a summary side agent's input. The
 vitest output is the pass/fail; these logs are the artifact a human can audit.
 
+A scenario that proves a failure also drives the next normal operation
+afterward. The state a failure leaves behind (a live agent, a dangling
+park) is part of the behavior, and a claim made from the failing turn
+alone has been wrong here: the verbatim-rewind error looked harmless
+until the next prompt continued the stale agent.
+
 ## Cleanup
 
 The tests remove their own temp dirs in `afterEach`; evidence dirs are never
@@ -72,6 +78,12 @@ removed. A crashed run can strand fixture children — check
 
 ## Helpers
 
+- Frames the fixture writes after the session reports idle (a tool-result
+  answered at cancel time, a dispose) land asynchronously. A scenario reads
+  them through the driver's bounded `waitForLogLine` helper, never an
+  instant file read, and a new scenario that asserts on them gets a 10
+  repeat stress run before it is trusted. The instant-read version flaked
+  about once per 15 runs.
 - Fixture modes live in `test/isolate-fixtures/child.mjs`. `tree` logs each
   send and answers `tree-ans-<n>`. `tree-park` does the same but parks an
   `echo` tool call on its second send (`PI_GROK_BUILD_TREE_PARK_SEND` overrides
