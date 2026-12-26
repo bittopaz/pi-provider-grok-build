@@ -94,4 +94,4 @@ Not model-checked: the steer, storm, and rewrite-cut paths of
 `runGrokBuildTurn`, split edits, `src/isolate/*`, `side-stream.ts`,
 `output.ts`, `model-cache.ts`, and the `index.ts`/`provider.ts` wiring.
 
-Sync commit: 4e39b1f
+Sync commit: 92f043a
