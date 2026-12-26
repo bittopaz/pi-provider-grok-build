@@ -69,6 +69,7 @@ type Sink = {
 	partial: AssistantMessage;
 	blocks: OpenBlocks;
 	closed: boolean;
+	agent: Live | undefined;
 	sawText: boolean;
 	// Live text this sink streamed. Text flushed from held at open does not
 	// count, because the thinking of a next step must not read as a rewrite.
@@ -1172,6 +1173,7 @@ function openSink(turn: GrokBuildTurn): Sink {
 		partial: turn.partial,
 		blocks: new OpenBlocks(turn.stream, turn.partial),
 		closed: false,
+		agent: live,
 		sawText: false,
 		answerStreamed: false,
 		stepHasAnswer: false,
@@ -1206,9 +1208,16 @@ function openSink(turn: GrokBuildTurn): Sink {
 }
 
 function closeSink(current: Sink): void {
+	// watch and startDrive can both finish the same sink. A second push
+	// would make the next real prompt miss the prefix and force a fresh
+	// agent. The sink's message is what pi stores, so its mark extends the
+	// agent's seen marks to cover what the agent holds, and a dropped or
+	// rewritten answer then fails the continues() prefix.
+	if (current.closed) return;
 	endGrokBuildTurnDeadline();
 	current.closed = true;
 	if (sink === current) sink = undefined;
+	current.agent?.seen.push(grokBuildMessageMark(current.partial));
 }
 
 function watch(signal: AbortSignal | undefined): void {

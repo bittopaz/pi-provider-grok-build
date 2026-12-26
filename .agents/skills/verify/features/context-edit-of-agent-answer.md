@@ -7,6 +7,9 @@
   rewrites; automatic recovery omissions use the same entry type).
 - The edit changes only pi's model context; the raw session entry keeps the
   original.
+- The provider must not continue the live agent across the edit: the edited
+  answer's mark differs from the mark the agent holds, so the next prompt
+  runs on a fresh agent whose replay carries the replacement.
 
 ## How to get to it (user POV)
 
@@ -16,27 +19,24 @@ draft API is the user-reachable path.
 
 ## Driving it with the e2e driver
 
-`npx vitest run test/tree-navigation-e2e.test.ts -t "stale answer"`
+`npx vitest run test/tree-navigation-e2e.test.ts -t "context edit"`
 
 The driver's inline extension rewrites the second answer ("tree-ans-2" →
-"EDITED-ANSWER") at `turn_end`. The scenario PASSES while proving a
-divergence, which is the point: pi's delivered context still extends the
-agent's `seen` prefix (the edit sits beyond it), so the provider continues
-the same agent (one spawn) and sends only the new user text. The rewrite
-never reaches the agent: pi's active path shows "EDITED-ANSWER" while the
-agent holds its original answer. Read the three legs from the evidence:
-one pid in `spawns.log`, the third send is exactly the new prompt, and the
-session's projected messages differ from the raw entries.
+"EDITED-ANSWER") at `turn_end`. Passes when: two agents spawn; the next
+prompt's send is on a new pid and is a full replay containing
+"EDITED-ANSWER" and the new prompt, not the bare user text; the projected
+path carries the replacement while the raw entry keeps the original.
 
 ## Gotchas
 
-- This is a proven limitation of the mark-prefix reuse check (`continues` in
-  `src/session.ts`): edits to entries beyond `seen` are invisible to it. Any
-  context edit of the live agent's own output leaves the agent stale. If a
-  fix lands (for example, invalidating continuation when the delivered
-  messages beyond `seen` contain projected content that differs from what
-  the agent produced), this test must flip to expecting a fresh agent and a
-  replay that contains "EDITED-ANSWER".
-- Recovery omissions of failed attempts do NOT hit this: a failed stream
-  call disposes the live agent, so the retry replays the projected context on
-  a fresh agent. Only edits that leave the live agent in place diverge.
+- Before the fix, the edit was invisible to the mark-prefix reuse check and
+  the live agent answered on with the original still in its context.
+  `closeSink` now appends each stored message's mark to the producing
+  agent's `seen`, so any rewrite of the agent's own output fails the prefix
+  and forces a fresh agent.
+- Thinking-only edits stay invisible: the mark covers role, text, and tool
+  calls, not thinking blocks, which never reach the model anyway. This is
+  the same equality `continues()` has always used.
+- Recovery omissions of failed attempts never hit this path: a failed
+  stream call disposes the live agent, so the retry replays the projected
+  context on a fresh agent.

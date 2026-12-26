@@ -95,12 +95,13 @@ removed. A crashed run can strand fixture children — check
   — fork at the last user message: the abandoned turn and answer reach only
   the summarizer
 - [features/rewind-and-retype.md](features/rewind-and-retype.md) — rewind
-  without a summary, then retype
+  without a summary, then retype (verbatim included: the re-ask gets a fresh
+  agent)
 - [features/branch-over-parked-tool.md](features/branch-over-parked-tool.md) —
   a branch switch that replaces a run with a parked tool call
 - [features/context-edit-of-agent-answer.md](features/context-edit-of-agent-answer.md)
-  — a context edit of the agent's own answer leaves the live agent stale
-  (a proven divergence, not a pass-to-say-healthy check)
+  — a context edit of the agent's own answer forces a fresh agent whose
+  replay carries the edit
 
 After changing the covered code, also run
 [provider-contracts](../provider-contracts/SKILL.md) when the change touches

@@ -34,3 +34,7 @@ the new prompt but not the abandoned tool turn; and the old pid logged a
   provider's park (keyed to pi's toolResult message) only resolves when a
   later turn's context carries that result. On the new branch it never does,
   which is exactly what this scenario exercises.
+- Known gap, out of the seen-mark fix's scope: `resumeParked` replaces
+  `seen` wholesale from the delivered transcript, so a context edit of the
+  parked toolUse message during a tool round-trip remains invisible. The
+  same edit outside a tool round-trip is caught by the answer marks.

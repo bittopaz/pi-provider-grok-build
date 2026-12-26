@@ -398,7 +398,7 @@ describe("streamGrokBuild", () => {
 		).result();
 		const again = await streamGrokBuild(
 			model,
-			transcript([{ role: "user", content: "first turn", timestamp: 1 }, assistant("ack")]),
+			transcript([{ role: "user", content: "first turn", timestamp: 1 }, assistant("ok")]),
 			{ apiKey: "test-key" },
 		).result();
 
