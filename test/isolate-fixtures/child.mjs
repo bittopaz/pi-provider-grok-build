@@ -4,6 +4,14 @@ import { join } from "node:path";
 const mode = process.env.PI_GROK_BUILD_ISOLATE_FIXTURE ?? "";
 const spawnLog = process.env.PI_GROK_BUILD_ISOLATE_SPAWN_LOG;
 if (spawnLog) appendFileSync(spawnLog, `${process.pid}\n`);
+const treeSendLog = process.env.PI_GROK_BUILD_TREE_SEND_LOG;
+const treeParkSend = Number(process.env.PI_GROK_BUILD_TREE_PARK_SEND ?? "2");
+let treeSends = 0;
+
+function logTree(entry) {
+	if (!treeSendLog) return;
+	appendFileSync(treeSendLog, `${JSON.stringify({ pid: process.pid, ...entry })}\n`);
+}
 const pidFile = process.env.PI_GROK_BUILD_ISOLATE_PID_FILE;
 if (pidFile) writeFileSync(pidFile, String(process.pid));
 
@@ -30,12 +38,32 @@ process.on("message", (raw) => {
 		onCreate(raw);
 		return;
 	}
+	if (raw.kind === "send" && (mode === "tree" || mode === "tree-park")) {
+		onTreeSend(raw);
+		return;
+	}
 	if (raw.kind === "send") {
 		if (mode === "crash") {
 			process.exit(1);
 			return;
 		}
 		onSend(raw);
+		return;
+	}
+	if (raw.kind === "tool-result" && mode === "tree-park") {
+		// The parked run stays open: the turn must be aborted or branched away.
+		logTree({ frame: "tool-result", callId: raw.callId, error: raw.error ?? null });
+		return;
+	}
+	if (raw.kind === "cancel" && mode === "tree-park") {
+		logTree({ frame: "cancel", id: raw.id });
+		send({ kind: "cancel-ack", id: raw.id });
+		send({
+			kind: "run-settled",
+			id: raw.id,
+			runId: "run-park",
+			result: { id: "run-park", status: "cancelled" },
+		});
 		return;
 	}
 	if (raw.kind === "tool-result" && mode === "tool") {
@@ -92,6 +120,7 @@ process.on("message", (raw) => {
 		return;
 	}
 	if (raw.kind === "dispose") {
+		if (mode === "tree" || mode === "tree-park") logTree({ frame: "dispose" });
 		if (
 			mode === "ignore-dispose" ||
 			mode === "spin" ||
@@ -132,6 +161,40 @@ function onCreate(message) {
 		return;
 	}
 	send({ kind: "ready", id: message.id });
+}
+
+function onTreeSend(message) {
+	treeSends += 1;
+	const payload = message.message;
+	const text =
+		typeof payload === "string"
+			? payload
+			: payload && typeof payload === "object" && typeof payload.text === "string"
+				? payload.text
+				: "";
+	logTree({ frame: "send", send: treeSends, text });
+	if (mode === "tree-park" && treeSends === treeParkSend) {
+		send({ kind: "sent", id: message.id, runId: "run-park", canSteer: false });
+		send({
+			kind: "tool-execute",
+			id: "exec-tree",
+			callId: "exec-tree",
+			toolCallId: "tc-tree",
+			name: "echo",
+			args: { text: "hi" },
+		});
+		return;
+	}
+	const answer = `tree-ans-${treeSends}`;
+	const runId = `run-tree-${treeSends}`;
+	send({ kind: "delta", id: message.id, update: { type: "text-delta", text: answer } });
+	send({ kind: "sent", id: message.id, runId, canSteer: false });
+	send({
+		kind: "run-settled",
+		id: message.id,
+		runId,
+		result: { id: runId, status: "finished", result: answer },
+	});
 }
 
 function onSend(message) {
