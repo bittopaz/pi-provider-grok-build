@@ -2,6 +2,16 @@
 
 ## [Unreleased]
 
+### Breaking Changes
+
+- The catalog's `default` entry is no longer offered as a model. The three Auto entries replace it, and the isolate's injected validation catalog now lists `auto-smart` with an `optimize_for` parameter, so Agent.create accepts the Auto selections offline.
+
+### Added
+
+- Added turn-trace events for the interleave shape. An `interleave` line marks a step whose answer text was followed by thinking with no tool set announced, and `interleave-text` records a scrubbed prefix of the text that follows, so the next occurrence shows at a glance whether the generation continued or restarted.
+- Added an `unfulfilled-listing` turn-trace line for tool calls a step announced but never delivered. Grok Build refuses a tool call before invoking it when the model emits the arguments as a JSON string instead of an object, feeds its parse error back to the model inside the run, and never starts the call, so the step completes with nothing parked or executed and the loss showed only as listed counts outrunning started counts. One glm-5p3 session lost 4 of 94 calls this way and fell back to computing its edit payload through bash. The line names the shortfall per step, with the calls the step listed and the calls that reached the executor. A replayed call counts as delivered, so the replay a resumed turn rides emits no line. The backend's own tool-discovery calls are announced the same way and never reach the executor, so a lone line before a tool's first delivery marks discovery, not a loss; a refusal shows as lines on consecutive steps while the model re-emits the same tool.
+- Added Grok Build's Auto selection as three models: `auto-smart-cost` (Auto (Cost)), `auto-smart-balance` (Auto (Balance)), and `auto-smart-intelligence` (Auto (Intelligence)). Each entry fixes its effort mode and sends it as the Router contract's `optimize_for` parameter on every request, because Pi's own `/thinking` level names cannot carry the modes. The Balance entry's id spells the product label (`auto-smart-balance`); the value on the wire stays `balanced`. Turns bill at the routed model's list price; the backend reports each turn's total cost and the provider passes it through, while the per-million rate fields stay $0 because the routed model is unknown when the list is priced. A pinned `grok-build/auto-smart-<mode>` also works before the first catalog load, when Pi resolves it to a bare custom model: the provider maps its own id to the Router contract, so the fresh-install run of the documented command succeeds.
+
 ### Changed
 
 - A tool call the backend finished itself no longer fails the turn. Grok Build can parse a malformed model emission into a well-formed-looking invocation, run it server-side, and report the call started and completed with an error result while the session's executor never sees it; every observed case was a glm-5p3 call whose arguments were glued into the tool name. The vanished-step close used to cancel the whole run and let Pi replay the turn, which recovered every time but cost a full turn replay. The completed update's result is the fact that the backend already answered the model, so the run goes on without Pi: the model retries the call in a later step (the shape a pre-invocation refusal already shows) or answers with text, and the sink stays open for either. A call with no completed result can still leave the run waiting on a delivery that never comes, so that one still fails the turn. The `vanished-step` trace line gains `recovered: true` for the stand-down and still dumps the call's payloads.
@@ -9,18 +19,8 @@
 
 ### Fixed
 
-- Removed the tool-result clip and let Grok Build handle large results. The clip existed because the backend spilled results over 12KB onto an in-memory /tmp path the shell could not open, so the provider clipped to 11000 bytes and wrote its own host copy. The backend now keeps results up to 40000 bytes inline and spills larger ones to a real file under ~/.cursor/projects/<cwd>/agent-tools/ that the model can read back, so the provider no longer duplicates that threshold. The agent isolate runs on the real filesystem for this, with settings and file-based MCP discovery still disabled, verified live: project hooks and .cursor/mcp.json do not load. A model that reads a spilled file whole gets another spill, so results over the backend threshold still need chunked reads. The real filesystem also lets the backend add the workspace git status (branch and dirty state) to the model context, which the in-memory filesystem used to suppress; project hooks, .cursor/mcp.json servers, and .cursor/skills skills still do not load, all verified live.
-- Removed the regeneration cut that fired inside a live model step, after it ended two real sessions mid-work right after the model announced its next action, such as "Let me write the code." Grok Build can resume a stalled step with thinking after the step already streamed answer text; the resumption was never observed to completion and no confirmed same-step rewrite appears in the trace, so that thinking and the text that follows now stay on the message, and a regeneration is cut only after Grok Build ended the turn. A true same-step rewrite, if one ever occurs, now leaves both drafts concatenated on one message, and the trace events below settle which case the next occurrence is.
-
-### Added
-
-- Added turn-trace events for that shape. An `interleave` line marks a step whose answer text was followed by thinking with no tool set announced, and `interleave-text` records a scrubbed prefix of the text that follows, so the next occurrence shows at a glance whether the generation continued or restarted.
-- Added an `unfulfilled-listing` turn-trace line for tool calls a step announced but never delivered. Grok Build refuses a tool call before invoking it when the model emits the arguments as a JSON string instead of an object, feeds its parse error back to the model inside the run, and never starts the call, so the step completes with nothing parked or executed and the loss showed only as listed counts outrunning started counts. One glm-5p3 session lost 4 of 94 calls this way and fell back to computing its edit payload through bash. The line names the shortfall per step, with the calls the step listed and the calls that reached the executor. A replayed call counts as delivered, so the replay a resumed turn rides emits no line. The backend's own tool-discovery calls are announced the same way and never reach the executor, so a lone line before a tool's first delivery marks discovery, not a loss; a refusal shows as lines on consecutive steps while the model re-emits the same tool.
-- Added Grok Build's Auto selection as three models: `auto-smart-cost` (Auto (Cost)), `auto-smart-balance` (Auto (Balance)), and `auto-smart-intelligence` (Auto (Intelligence)). Each entry fixes its effort mode and sends it as the Router contract's `optimize_for` parameter on every request, because Pi's own `/thinking` level names cannot carry the modes. The Balance entry's id spells the product label (`auto-smart-balance`); the value on the wire stays `balanced`. Turns bill at the routed model's list price; the backend reports each turn's total cost and the provider passes it through, while the per-million rate fields stay $0 because the routed model is unknown when the list is priced. A pinned `grok-build/auto-smart-<mode>` also works before the first catalog load, when Pi resolves it to a bare custom model: the provider maps its own id to the Router contract, so the fresh-install run of the documented command succeeds.
-
-### Changed
-
-- Breaking: the catalog's `default` entry is no longer offered as a model. The three Auto entries replace it, and the isolate's injected validation catalog now lists `auto-smart` with an `optimize_for` parameter, so Agent.create accepts the Auto selections offline.
+- Fixed large tool results by removing the tool-result clip and letting Grok Build handle them. The clip existed because the backend spilled results over 12KB onto an in-memory /tmp path the shell could not open, so the provider clipped to 11000 bytes and wrote its own host copy. The backend now keeps results up to 40000 bytes inline and spills larger ones to a real file under ~/.cursor/projects/<cwd>/agent-tools/ that the model can read back, so the provider no longer duplicates that threshold. The agent isolate runs on the real filesystem for this, with settings and file-based MCP discovery still disabled, verified live: project hooks and .cursor/mcp.json do not load. A model that reads a spilled file whole gets another spill, so results over the backend threshold still need chunked reads. The real filesystem also lets the backend add the workspace git status (branch and dirty state) to the model context, which the in-memory filesystem used to suppress; project hooks, .cursor/mcp.json servers, and .cursor/skills skills still do not load, all verified live.
+- Fixed the regeneration cut that fired inside a live model step, after it ended two real sessions mid-work right after the model announced its next action, such as "Let me write the code." Grok Build can resume a stalled step with thinking after the step already streamed answer text; the resumption was never observed to completion and no confirmed same-step rewrite appears in the trace, so that thinking and the text that follows now stay on the message, and a regeneration is cut only after Grok Build ended the turn. A true same-step rewrite, if one ever occurs, now leaves both drafts concatenated on one message, and the `interleave` and `interleave-text` trace events settle which case the next occurrence is.
 
 ## [0.1.5] - 2026-12-21
 
@@ -36,15 +36,15 @@
 
 ## [0.1.4] - 2026-12-20
 
+### Changed
+
+- Changed a first run on a fresh API key so a failed model-catalog request no longer fails the turn at boot. With SDK 1.6.0 the agent is created without the catalog, so the turn completes when only the catalog endpoint was down, and fails at its first model call when the backend is down.
+
 ### Fixed
 
 - Fixed a pi package install failing on a host that installs the package without its dev dependencies. The pi runtime packages are supplied by pi's extension loader, but were declared as dev dependencies with a versioned peer range the loader does not map; they are now peer dependencies with a `*` range, as pi requires.
 - Fixed the first turn on such a host failing in the isolate child host, whose lazy import escapes the loader's mapping; it now receives the agent directory from its caller and imports nothing from pi.
 - Fixed every session's first turn on a pi install falling back to an in-process agent with a warning. The isolate child loads the protocol module, which had come to import a host package the child cannot resolve, so it died at boot; the extension entry now wires the agent directory in instead.
-
-### Changed
-
-- Changed a first run on a fresh API key so a failed model-catalog request no longer fails the turn at boot. With SDK 1.6.0 the agent is created without the catalog, so the turn completes when only the catalog endpoint was down, and fails at its first model call when the backend is down.
 
 ## [0.1.3] - 2026-12-19
 
@@ -175,7 +175,7 @@
 
 ### New Features
 
-- **Tool-argument debug log**: set `PI_CURSOR_TOOL_ARGS_DEBUG` to append one JSON line per forwarded tool call, with the arguments as the Cursor agent delivered them and after the `file_path` to `path` translation.
+- **[Tool-argument debug log](README.md#environment-variables):** set `PI_CURSOR_TOOL_ARGS_DEBUG` to append one JSON line per forwarded tool call, with the arguments as the Cursor agent delivered them and after the `file_path` to `path` translation.
 
 ### Changed
 
@@ -190,12 +190,12 @@
 
 ### New Features
 
-- **Third-party model cost**: Kimi, GLM, and DeepSeek turns show an estimated cost at the API list prices Cursor publishes, instead of $0.
+- **[Third-party model cost](README.md#choose-a-model):** Kimi, GLM, and DeepSeek turns show an estimated cost at the API list prices Cursor publishes, instead of $0.
 
 ## [0.0.1] - 2026-11-28
 
 ### New Features
 
-- **Cursor provider**: lists models from the account catalog, keeps one local agent for the session, streams its replies, and reports billed cost per turn. See [Install](README.md#install) and [What a session does](README.md#what-a-session-does).
-- **Tools, thinking, and fast**: Pi's active tools are forwarded to the model, thinking levels map onto each model's reasoning parameter, and requests send `fast=false` when the catalog lists it. See [What a session does](README.md#what-a-session-does) and [Models](README.md#models).
-- **Side requests**: extensions can run one-off completions outside the chat stream. See [Side requests](README.md#side-requests).
+- **[Cursor provider](README.md#choose-a-model):** lists models from the account catalog, keeps one local agent for the session, streams its replies, and reports billed cost per turn. See [Install](README.md#install).
+- **[Tools, thinking, and fast](README.md#choose-a-model):** Pi's active tools are forwarded to the model, thinking levels map onto each model's reasoning parameter, and requests send `fast=false` when the catalog lists it.
+- **[Side requests](src/side-stream.ts):** extensions can run one-off completions outside the chat stream.
