@@ -48,7 +48,7 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@cursor/sdk": "1.6.0",
+    "@cursor/sdk": "1.6.1",
     "zod": "4.6.6"
   },
   "peerDependencies": {
