@@ -3,7 +3,7 @@
 // which active Pi tools reach Grok Build. Loaded as a second -e beside the repo.
 // The repo has no top-level typebox dependency; import the nested copy the
 // SDK package installs.
-import { Type } from "../../../node_modules/@earendil-works/pi-coding-agent/node_modules/typebox/build/index.mjs";
+import { Type } from "../node_modules/@earendil-works/pi-coding-agent/node_modules/typebox/build/index.mjs";
 
 export default function (pi) {
 	pi.registerTool({
